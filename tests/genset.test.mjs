@@ -189,3 +189,20 @@ test("the controller's own power wins; the inverter reading fills the history be
   assert.match(html, /Energy<\/div><div class="sv">6\.0 kWh/, '2 kWh from the inverter side before, 4 kWh from the controller after');
   delete globalThis.window;
 });
+
+test('DSE flags (32760-32767) are not shown as readings: a cold coolant says Cold', async () => {
+  const {DSE_ENGINE_STATES, DSE_STATUS_CODES} = await import('../src/genset.mjs');
+  const cfg = {...gensetSetup({}, {states}), modes: DSE_MODES, engineStates: DSE_ENGINE_STATES, dseCodes: DSE_STATUS_CODES, c: {text: '#fff', muted: '#999', line: '#333', on: '#440', onBg: '#221', onText: '#fc0'}};
+  const at = over => dwellGenset({...states, ...over}, cfg);
+  let html = at({'sensor.gen_coolant_temp': st(32765)});
+  assert(!html.includes('32765') && html.includes('Cold'), 'below the sender range: Cold');
+  html = at({'sensor.gen_coolant_temp': st(32764)});
+  assert(!html.includes('32764') && html.includes('Sensor fault'));
+  html = at({'sensor.gen_coolant_temp': st(32767)});
+  assert(!html.includes('Coolant'), 'not fitted: no tile');
+  // Opened mid-run with the coolant below the sender range: warming up.
+  globalThis.window = {__dwellGenStage: {seen: false}};
+  html = at({'sensor.gen_engine_speed': st(1500), 'sensor.gen_frequency': st(50.2), 'sensor.gen_l1_n_voltage': st(229), 'sensor.gen_coolant_temp': st(32765)});
+  assert(html.includes('Warming up'));
+  delete globalThis.window;
+});

@@ -86,6 +86,11 @@ export function gensetSetup(config = {}, hass = {}) {
 // is doing and every reading the controller gives, as tiles.
 export function dwellGenset(states, cfg) {
   const num = id => { const v = Number(states[id]?.state); return id && Number.isFinite(v) ? v : null; };
+  // DSE sends 32760-32767 instead of a reading: 32767 not fitted, 32766 above the sensor's range,
+  // 32765 below it (a coolant colder than the sender's curve), 32764 sensor fault, 32763 bad data.
+  const DSE_FLAGS = {32767: null, 32766: 'Over range', 32765: 'Below range', 32764: 'Sensor fault', 32763: 'No data', 32762: 'No data', 32761: 'No data', 32760: 'No data'};
+  const flagged = v => v !== null && v >= 32760 && v <= 32767;
+  const reading = id => { const v = num(id); return flagged(v) ? null : v; };
   const rpm = num(cfg.rpm), hz = num(cfg.frequency), volts = num(cfg.voltage), power = num(cfg.power), mains = num(cfg.mains);
   const modeValue = num(cfg.mode);
   const mode = modeValue === null ? (states[cfg.mode]?.state || '—') : (cfg.modes[modeValue] || `Mode ${modeValue}`);
@@ -113,7 +118,7 @@ export function dwellGenset(states, cfg) {
     if (power !== null && offFor !== null && offFor < cfg.cooldown && (!mem.since || offFor < (now - mem.since) / 1000)) return 'Cooling down';
     if (mem.since && (now - mem.since) / 1000 < cfg.warmup) return 'Warming up';
     const coolant = num(cfg.coolant);
-    if (coolant !== null && coolant >= 0 && coolant < 40) return 'Warming up';
+    if (coolant === 32765 || (coolant !== null && coolant >= 0 && coolant < 40)) return 'Warming up';
     return 'Running off load';
   };
   const stageValue = states[cfg.stage]?.state;
@@ -144,11 +149,14 @@ export function dwellGenset(states, cfg) {
     ['mdi:speedometer', 'Speed', rpm, v => `${Math.round(v)} rpm`, running],
     ['mdi:sine-wave', 'Output', volts, v => `${Math.round(v)} V`, running],
     ['mdi:current-ac', 'Frequency', hz, v => `${v.toFixed(1)} Hz`, running],
-    ['mdi:thermometer', 'Coolant', num(cfg.coolant), v => `${Math.round(v)} °C`, false],
-    ['mdi:car-battery', 'Battery', num(cfg.battery), v => `${v.toFixed(1)} V`, false],
+    ['mdi:thermometer', 'Coolant', num(cfg.coolant), v => v === 32765 ? 'Cold' : `${Math.round(v)} °C`, false],
+    ['mdi:car-battery', 'Battery', reading(cfg.battery), v => `${v.toFixed(1)} V`, false],
     ['mdi:oil', 'Oil pressure', num(cfg.oil), v => `${Math.round(v)} kPa`, false],
     ['mdi:gas-station', 'Fuel', num(cfg.fuel), v => `${Math.round(v)} %`, false]
-  ].filter(([, , v]) => v !== null && v >= 0);
+  ].map(([icon, label, v, show, on]) => flagged(v)
+    ? [icon, label, DSE_FLAGS[v] === null ? null : v, value => (label === 'Coolant' && value === 32765) ? 'Cold' : DSE_FLAGS[value], on]
+    : [icon, label, v, show, on])
+    .filter(([, , v]) => v !== null && v >= 0);
   const tile = ([icon, label, value, show, on]) => `<div style="padding:8px 10px;border-radius:12px;border:1px solid ${on ? cfg.c.onText : cfg.c.line};background:${on ? cfg.c.onBg : 'rgba(0,0,0,.16)'};min-width:0">
     <div style="display:flex;align-items:center;gap:5px;color:${cfg.c.muted};font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><ha-icon icon="${icon}" style="--mdc-icon-size:14px;flex:none"></ha-icon>${label}</div>
     <div style="margin-top:3px;font-size:16px;font-weight:800;color:${on ? cfg.c.onText : cfg.c.text};white-space:nowrap">${show(value)}</div></div>`;
@@ -189,7 +197,9 @@ export function dwellGensetHistory(card, hass, cfg) {
       const rows = {};
       for (const id of ids) rows[id] = (res[id] || []).map(item => ({
         t: Math.max(+from, item.lu !== undefined ? item.lu * 1000 : item.lc !== undefined ? item.lc * 1000 : Date.parse(item.last_updated || item.last_changed)),
-        v: Number(item.s ?? item.state)})).filter(row => Number.isFinite(row.t));
+        v: Number(item.s ?? item.state)})).filter(row => Number.isFinite(row.t))
+        // DSE flags (32760-32767) aren't readings.
+        .map(row => row.v >= 32760 && row.v <= 32767 ? {...row, v: NaN} : row);
       st.data = {from: +from, to: +to, rows, error: ''};
     } catch (e) {
       st.data = {error: 'Could not read the history: ' + (e?.message || e?.code || 'unknown error')};

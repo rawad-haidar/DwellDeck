@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.65 — DSE flags aren't readings
+
+- **The generator card no longer shows DSE flag codes as readings.** A DSE controller sends 32760–32767 instead of a value: 32765 when the coolant is colder than its sender can measure, 32764 for a sensor fault, 32767 for a sensor that isn't fitted.
+  - **The Coolant tile now says Cold, Over range, Sensor fault or No data.** A sensor that isn't fitted gets no tile.
+  - **The history leaves the flags out of the hottest-coolant figure.**
+  - **A run opened with the coolant below the sender's range shows as warming up.**
+
 ## 0.9.64 — A volume slider for TVs that only step
 
 - **The slider is back on TVs that only step their volume.** Moving it presses the TV's volume key once per percent, all at once through its remote (Android TV Remote). From 34% to 40% is six presses up.
