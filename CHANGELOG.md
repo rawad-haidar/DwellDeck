@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.73 — Generator at the bottom of the Energy page
+
+- **The generator is now the last section on the Energy page,** after the History charts. The order is Power flow, Today, History, then Generator (its live state, controls and run history).
+
 ## 0.9.72 — The Marketplace
 
 - **The README, install guide and setup screen say Marketplace instead of HACS.** In Home Assistant 2026.11, HACS became the built-in Marketplace (Settings → Marketplace). The install links still work: they open DwellDeck in the Marketplace.
