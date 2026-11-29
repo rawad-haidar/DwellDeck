@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.70 — A Graphs section in setup
+
+- **The graph intervals have their own Graphs section in DwellDeck setup,** open by default, right after the Energy page sensors: "Power graph: a point", "Generator graph: a point" and "Generator history: a line under each run". Before, they were inside the closed sensor sections.
+
 ## 0.9.69 — Choose the graph intervals
 
 - **Choose the power graph's point interval:** every 1, 2, 5, 10, 15 or 30 minutes, or every hour. It's in DwellDeck setup under Energy, as "Power graph: a point", and applies to Today, Yesterday and the last 2 days.
