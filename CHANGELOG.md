@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.69 — Choose the graph intervals
+
+- **Choose the power graph's point interval:** every 1, 2, 5, 10, 15 or 30 minutes, or every hour. It's in DwellDeck setup under Energy, as "Power graph: a point", and applies to Today, Yesterday and the last 2 days.
+- **Choose the generator's intervals,** under Generator:
+  - **"History graph: a point":** how often the generator graph takes a point.
+  - **"History lines under each run":** every 10, 15, 20 or 30 minutes, every hour or every 2 hours. The graph's grid lines follow the same interval.
+
 ## 0.9.68 — Power by the minute
 
 - **The Energy page's power chart is per minute for Today, Yesterday and the last 2 days.** It's built from Home Assistant's own readings, averaged over every minute, with a dot on every minute for a day or less. Hovering shows the time to the minute. Longer ranges keep the hourly or daily averages, and the energy bars stay per hour or per day.

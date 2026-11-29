@@ -220,3 +220,9 @@ test('the smart load output is found on each inverter', () => {
   assert.deepEqual(found.map(inv => inv.smartload), ['sensor.electric_room_inverter_master_smartload_power', 'sensor.electric_room_inverter_slave_smartload_power']);
   assert.deepEqual(energySetup({}, {states}).smartload, found.map(inv => inv.smartload));
 });
+
+test('the power graph interval comes from setup', () => {
+  assert.equal(energySetup({energy: {graph_interval: '5'}}, {states}).graphEvery, 5);
+  assert.equal(energySetup({}, {states}).graphEvery, 1);
+  assert.equal(energySetup({energy: {graph_interval: 3}}, {states}).graphEvery, 1, 'only the listed intervals');
+});

@@ -227,3 +227,21 @@ test('history: the load line is per minute, a grid line every 30 minutes, and ea
   assert.deepEqual(halves, [['2.0 kW', '1.0', '60 °C'], ['3.9 kW', '1.9', '82 °C'], ['4.0 kW', '1.0', '82 °C']], '02:00, 02:30, 03:00–03:15 (coolant held from 02:50)');
   delete globalThis.window;
 });
+
+test('history intervals from setup: a point every 5 minutes, lines every hour', async () => {
+  const {dwellGensetHistory} = await import('../src/genset.mjs');
+  const setup = gensetSetup({generator: {graph_interval: 5, history_interval: 60}}, {states});
+  assert.equal(setup.graphEvery, 5); assert.equal(setup.historyEvery, 60);
+  assert.equal(gensetSetup({generator: {graph_interval: 7}}, {states}).graphEvery, 1, 'only the listed intervals');
+  const m = 60000, from = Date.UTC(2026, 10, 27, 0) + new Date(Date.UTC(2026, 10, 27)).getTimezoneOffset() * m, to = from + 6 * 60 * m;
+  globalThis.window = {__dwellGenHist: {g: {range: 'today', loading: false, asked: 'done', data: {from, to, error: '', rows: {
+    'sensor.gen_engine_speed': [{t: from, v: 0}, {t: from + 120 * m, v: 1500}, {t: from + 240 * m, v: 0}],
+    'sensor.electric_generator_power': [{t: from, v: 0}, {t: from + 120 * m, v: 2000}, {t: from + 240 * m, v: 0}]
+  }}}}};
+  const html = dwellGensetHistory(null, {}, {rpm: 'sensor.gen_engine_speed', power: 'sensor.electric_generator_power', graphEvery: 5, historyEvery: 60, c: {text: '#fff', muted: '#999', line: '#333', on: '#440', onText: '#fc0'}});
+  assert.equal(html.match(/<path d="([^"]+)"/)[1].split(/[ML]/).filter(Boolean).length, 6 * 12, 'a point every 5 minutes');
+  assert.match(html, /<summary>Every hour<\/summary>/);
+  assert.equal((html.match(/<div class="hr">/g) || []).length, 2, '02:00 and 03:00');
+  assert.equal((html.match(/<line x1="[\d.]+" y1="12"/g) || []).length, 5, 'a grid line every hour');
+  delete globalThis.window;
+});
