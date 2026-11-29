@@ -255,6 +255,10 @@ export function dwellGensetHistory(card, hass, cfg) {
       if (!on && open) { open.end = t; runs.push(open); open = null; }
     }
     if (open) { open.end = d.to; open.running = true; runs.push(open); }
+    // Readings missing for a minute or two (a restart, a Modbus reload) don't split a run.
+    for (let i = runs.length - 1; i > 0; i--) {
+      if (runs[i].start - runs[i - 1].end <= 3 * MIN) { runs[i - 1].end = runs[i].end; runs[i - 1].running = runs[i].running; runs.splice(i, 1); }
+    }
     for (const run of runs) {
       // Energy: the load held between readings, added up over the run.
       let wh = 0, peak = 0, sum = 0, n = 0;
@@ -273,8 +277,10 @@ export function dwellGensetHistory(card, hass, cfg) {
       run.halves = [];
       for (let h0 = Math.floor(run.start / HALF) * HALF; h0 < run.end; h0 += HALF) {
         const a = Math.max(run.start, h0), b = Math.min(run.end, h0 + HALF);
+        if (b - a < MIN) continue;
         const [slot] = slots(power, a, b, b - a);
-        const c = cool.filter(r => r.t >= a && r.t <= b).map(r => r.v);
+        // The coolant only reports when it changes: the reading held at the start counts too.
+        const c = cool.filter(r => r.t > a && r.t <= b).map(r => r.v).concat([at(cool, a)].filter(Number.isFinite));
         run.halves.push({from: a, to: b, kwh: (slot?.wh || 0) / 1000, avg: slot?.avg || 0, hot: c.length ? Math.max(...c) : null});
       }
     }

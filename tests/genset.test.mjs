@@ -211,8 +211,9 @@ test('history: the load line is per minute, a grid line every 30 minutes, and ea
   const {dwellGensetHistory} = await import('../src/genset.mjs');
   const m = 60000, from = Date.UTC(2026, 10, 27, 0) + new Date(Date.UTC(2026, 10, 27)).getTimezoneOffset() * m, to = from + 6 * 60 * m;
   globalThis.window = {__dwellGenHist: {g: {range: 'today', loading: false, asked: 'done', data: {from, to, error: '', rows: {
-    'sensor.gen_engine_speed': [{t: from, v: 0}, {t: from + 120 * m, v: 1500}, {t: from + 195 * m, v: 0}],
-    'sensor.electric_generator_power': [{t: from, v: 0}, {t: from + 120 * m, v: 2000}, {t: from + 150 * m, v: 4000}, {t: from + 195 * m, v: 0}],
+    // A 1-minute gap at 02:40 (a Modbus reload) doesn't split the run.
+    'sensor.gen_engine_speed': [{t: from, v: 0}, {t: from + 120 * m, v: 1500}, {t: from + 160 * m, v: NaN}, {t: from + 161 * m, v: 1500}, {t: from + 195 * m, v: 0}],
+    'sensor.electric_generator_power': [{t: from, v: 0}, {t: from + 120 * m, v: 2000}, {t: from + 150 * m, v: 4000}, {t: from + 160 * m, v: NaN}, {t: from + 161 * m, v: 4000}, {t: from + 195 * m, v: 0}],
     'sensor.gen_coolant_temp': [{t: from + 130 * m, v: 60}, {t: from + 170 * m, v: 82}]
   }}}}};
   const html = dwellGensetHistory(null, {}, {rpm: 'sensor.gen_engine_speed', power: 'sensor.electric_generator_power', coolant: 'sensor.gen_coolant_temp', c: {text: '#fff', muted: '#999', line: '#333', on: '#440', onText: '#fc0'}});
@@ -220,7 +221,8 @@ test('history: the load line is per minute, a grid line every 30 minutes, and ea
   assert.equal(path.split(/[ML]/).filter(Boolean).length, 6 * 60, 'one point per minute');
   assert.equal((html.match(/<line x1="[\d.]+" y1="12"/g) || []).length, 11, 'a grid line every 30 minutes (00:30 … 05:30)');
   assert.match(html, /Every 30 minutes/);
+  assert.match(html, /Starts<\/div><div class="sv">1</, 'one run');
   const halves = [...html.matchAll(/<div class="hr"><span>[^<]+<\/span><span>avg ([^<]+)<\/span><span>([^<]+) kWh<\/span><span>([^<]*)<\/span>/g)].map(x => x.slice(1));
-  assert.deepEqual(halves, [['2.0 kW', '1.0', '60 °C'], ['4.0 kW', '2.0', '82 °C'], ['4.0 kW', '1.0', '']], '02:00, 02:30, 03:00–03:15');
+  assert.deepEqual(halves, [['2.0 kW', '1.0', '60 °C'], ['3.9 kW', '1.9', '82 °C'], ['4.0 kW', '1.0', '82 °C']], '02:00, 02:30, 03:00–03:15 (coolant held from 02:50)');
   delete globalThis.window;
 });
