@@ -60,7 +60,7 @@ export function energyEditorValues(config = {}, hass = {}) {
   const chosen = config.energy || {};
   return {
     solar: setup.solar, home: setup.home, battery: setup.battery, grid: setup.grid, smartload: setup.smartload, battery_soc: setup.soc,
-    battery_charging: chosen.battery_charging || 'negative', grid_import: chosen.grid_import || 'positive', graph_interval: String(setup.graphEvery),
+    battery_charging: chosen.battery_charging || 'negative', grid_import: chosen.grid_import || 'positive',
     ...Object.fromEntries(ENERGY_COMBINE.map(key => [key, setup.modes[{solar_combine: 'solar', home_combine: 'home', battery_combine: 'battery', grid_combine: 'grid', smartload_combine: 'smartload', battery_soc_combine: 'soc', energy_combine: 'energy'}[key]]])),
     ...Object.fromEntries(ENERGY_TOTALS.flatMap(key => [[`today_${key}`, setup.today[key]], [`total_${key}`, setup.total[key]]]))
   };

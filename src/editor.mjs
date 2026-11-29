@@ -58,20 +58,16 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     const help=document.createElement('p');help.textContent='Shown on the Energy page: live readings, the controller buttons and its history; its live state is on Home too. Sensors are found by their gen_ names; change any of them here.';details.append(help);
     const sensor=name=>({name,selector:{entity:{filter:{domain:'sensor'}}}});
     details.append(this.form([{name:'show',selector:{boolean:{}}},{name:'home',selector:{boolean:{}}},{name:'name',selector:{text:{}}},
-      sensor('mode'),sensor('power'),sensor('rpm'),sensor('voltage'),sensor('frequency'),sensor('coolant'),sensor('battery'),sensor('oil'),sensor('fuel'),sensor('mains'),sensor('stage'),sensor('status'),
-      {name:'graph_interval',selector:{select:{mode:'dropdown',options:[['1','Every minute'],['2','Every 2 minutes'],['5','Every 5 minutes'],['10','Every 10 minutes'],['15','Every 15 minutes'],['30','Every 30 minutes'],['60','Every hour']].map(([value,label])=>({value,label}))}}},
-      {name:'history_interval',selector:{select:{mode:'dropdown',options:[['10','Every 10 minutes'],['15','Every 15 minutes'],['20','Every 20 minutes'],['30','Every 30 minutes'],['60','Every hour'],['120','Every 2 hours']].map(([value,label])=>({value,label}))}}}],
-      {show:own.show!==false,home:own.home!==false,name:own.name||'',graph_interval:String(own.graph_interval||1),history_interval:String(own.history_interval||30),...Object.fromEntries(['mode','power','rpm','voltage','frequency','coolant','battery','oil','fuel','mains','stage','status'].map(k=>[k,own[k]??found?.[k]??undefined]).filter(([,v])=>v))},
+      sensor('mode'),sensor('power'),sensor('rpm'),sensor('voltage'),sensor('frequency'),sensor('coolant'),sensor('battery'),sensor('oil'),sensor('fuel'),sensor('mains'),sensor('stage'),sensor('status')],
+      {show:own.show!==false,home:own.home!==false,name:own.name||'',...Object.fromEntries(['mode','power','rpm','voltage','frequency','coolant','battery','oil','fuel','mains','stage','status'].map(k=>[k,own[k]??found?.[k]??undefined]).filter(([,v])=>v))},
       value=>{
-        const next={...own};
+        const next={...(this.config.generator||{})};
         next.show=value.show!==false;if(next.show)delete next.show;
         next.home=value.home!==false;if(next.home)delete next.home;
         if(value.name)next.name=value.name;else delete next.name;
-        if(Number(value.graph_interval)>1)next.graph_interval=Number(value.graph_interval);else delete next.graph_interval;
-        if(value.history_interval&&Number(value.history_interval)!==30)next.history_interval=Number(value.history_interval);else delete next.history_interval;
         for(const k of ['mode','power','rpm','voltage','frequency','coolant','battery','oil','fuel','mains','stage','status']){if(value[k]&&value[k]!==found?.[k])next[k]=value[k];else if(!value[k]&&found?.[k])next[k]=null;else delete next[k];}
         const config={...this.config};if(Object.keys(next).length)config.generator=next;else delete config.generator;this.change(config);
-      },{show:'Show the generator on the Energy page',home:'Also show its live state on Home',name:'Name (for example DSE 6110 MKIII)',mode:'Control mode',power:'Load (power)',rpm:'Engine speed',voltage:'Output voltage',frequency:'Frequency',coolant:'Coolant temperature',battery:'Battery voltage',oil:'Oil pressure',fuel:'Fuel level',mains:'Mains voltage (the controller\'s own reading)',stage:'Engine state (optional, from the controller)',status:'Status code (optional, DSE register 786)',graph_interval:'History graph: a point',history_interval:'History lines under each run'}));
+      },{show:'Show the generator on the Energy page',home:'Also show its live state on Home',name:'Name (for example DSE 6110 MKIII)',mode:'Control mode',power:'Load (power)',rpm:'Engine speed',voltage:'Output voltage',frequency:'Frequency',coolant:'Coolant temperature',battery:'Battery voltage',oil:'Oil pressure',fuel:'Fuel level',mains:'Mains voltage (the controller\'s own reading)',stage:'Engine state (optional, from the controller)',status:'Status code (optional, DSE register 786)'}));
     box.append(details);
   }
   async fullDashboard(){
@@ -317,14 +313,13 @@ export class DwellDeckOriginalEditor extends HTMLElement {
       {name: 'battery_charging', selector: {select: {mode: 'dropdown', options: [{value: 'negative', label: 'Negative while charging (Deye, most hybrid inverters)'}, {value: 'positive', label: 'Positive while charging'}]}}},
       {name: 'grid_import', selector: {select: {mode: 'dropdown', options: [{value: 'positive', label: 'Positive while importing (Deye, most inverters)'}, {value: 'negative', label: 'Negative while importing'}]}}},
       {name: 'energy_combine', selector: combine},
-      {name: 'graph_interval', selector: {select: {mode: 'dropdown', options: [['1', 'Every minute'], ['2', 'Every 2 minutes'], ['5', 'Every 5 minutes'], ['10', 'Every 10 minutes'], ['15', 'Every 15 minutes'], ['30', 'Every 30 minutes'], ['60', 'Every hour']].map(([value, label]) => ({value, label}))}}},
       ...ENERGY_TOTALS.map(key => ({name: `today_${key}`, selector: kwh})),
       ...ENERGY_TOTALS.map(key => ({name: `total_${key}`, selector: kwh}))
-    ], energyEditorValues(this.config, this._hass || {}), value => this.change({...this.config, energy: value}), {
+    ], energyEditorValues(this.config, this._hass || {}), value => this.change({...this.config, energy: {...value, ...(this.config.energy?.graph_interval ? {graph_interval: this.config.energy.graph_interval} : {})}}), {
       solar: 'Solar power', home: 'Home power (inverter output)', battery: 'Battery power', grid: 'Grid power', smartload: 'Smart load power', battery_soc: 'Battery level (%)',
       battery_charging: 'Battery power sign', grid_import: 'Grid power sign',
       solar_combine: 'Several solar sensors', home_combine: 'Several home sensors', battery_combine: 'Several battery power sensors', grid_combine: 'Several grid sensors', smartload_combine: 'Several smart load sensors',
-      battery_soc_combine: 'Several battery level sensors', graph_interval: 'Power graph: a point (up to 2 days)', energy_combine: 'Several energy (kWh) sensors, for Today and History',
+      battery_soc_combine: 'Several battery level sensors', energy_combine: 'Several energy (kWh) sensors, for Today and History',
       ...Object.fromEntries(ENERGY_TOTALS.map(key => [`today_${key}`, `Today: ${totalLabels[key]} (kWh)`])),
       ...Object.fromEntries(ENERGY_TOTALS.map(key => [`total_${key}`, `Running total: ${totalLabels[key]} (kWh, for the 30-day graphs)`]))
     }));
@@ -335,6 +330,34 @@ export class DwellDeckOriginalEditor extends HTMLElement {
       energy.append(auto);
     }
     this.shadowRoot.append(energy);
+    // Graphs: how often a point is taken, and how often the generator's history lines are. Open, so they're easy to find.
+    const graphs = document.createElement('details');
+    graphs.open = true;
+    const graphsTitle = document.createElement('summary');
+    graphsTitle.textContent = 'Graphs';
+    const graphsNote = document.createElement('p');
+    graphsNote.textContent = 'How often the Energy page graphs take a point (Today, Yesterday and Last 2 days), and how often the generator history lists its lines.';
+    const points = [['1', 'Every minute'], ['2', 'Every 2 minutes'], ['5', 'Every 5 minutes'], ['10', 'Every 10 minutes'], ['15', 'Every 15 minutes'], ['30', 'Every 30 minutes'], ['60', 'Every hour']];
+    const lines = [['10', 'Every 10 minutes'], ['15', 'Every 15 minutes'], ['20', 'Every 20 minutes'], ['30', 'Every 30 minutes'], ['60', 'Every hour'], ['120', 'Every 2 hours']];
+    const pick = list => ({select: {mode: 'dropdown', options: list.map(([value, label]) => ({value, label}))}});
+    const gen = this.config.generator || {};
+    graphs.append(graphsTitle, graphsNote, this.form([
+      {name: 'power_points', selector: pick(points)},
+      {name: 'generator_points', selector: pick(points)},
+      {name: 'generator_lines', selector: pick(lines)}
+    ], {power_points: String(this.config.energy?.graph_interval || 1), generator_points: String(gen.graph_interval || 1), generator_lines: String(gen.history_interval || 30)},
+    value => {
+      const config = {...this.config};
+      const energyConfig = {...(config.energy || {})};
+      if (Number(value.power_points) > 1) energyConfig.graph_interval = Number(value.power_points); else delete energyConfig.graph_interval;
+      if (Object.keys(energyConfig).length) config.energy = energyConfig; else delete config.energy;
+      const generator = {...(config.generator || {})};
+      if (Number(value.generator_points) > 1) generator.graph_interval = Number(value.generator_points); else delete generator.graph_interval;
+      if (value.generator_lines && Number(value.generator_lines) !== 30) generator.history_interval = Number(value.generator_lines); else delete generator.history_interval;
+      if (Object.keys(generator).length) config.generator = generator; else delete config.generator;
+      this.change(config);
+    }, {power_points: 'Power graph: a point', generator_points: 'Generator graph: a point', generator_lines: 'Generator history: a line under each run'}));
+    this.shadowRoot.append(graphs);
     // Generator: only for homes that have one (found by its sensors, or set by hand). Filled once
     // Home Assistant's states arrive.
     this._generatorBox=document.createElement('div');this.shadowRoot.append(this._generatorBox);this.renderGenerator();
