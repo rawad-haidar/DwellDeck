@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.71 — Releases
+
+- **Each version is now published as a GitHub release with `dwelldeck.js` attached,** and HACS installs from it. Every install and update shows as a download on the Releases page, and the README has a downloads badge.
+- **HACS now offers an update when a release is published,** not on every change to the code. Releases are made automatically when the version changes.
+
 ## 0.9.70 — A Graphs section in setup
 
 - **The graph intervals have their own Graphs section in DwellDeck setup,** open by default, right after the Energy page sensors: "Power graph: a point", "Generator graph: a point" and "Generator history: a line under each run". Before, they were inside the closed sensor sections.
