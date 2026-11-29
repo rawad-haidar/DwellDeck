@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.72 — The Marketplace
+
+- **The README, install guide and setup screen say Marketplace instead of HACS.** In Home Assistant 2026.11, HACS became the built-in Marketplace (Settings → Marketplace). The install links still work: they open DwellDeck in the Marketplace.
+  - **The setup screen's dependency links** now read "Install from the Marketplace" or "Open in the Marketplace".
+  - **Older Home Assistant versions** are mentioned as using HACS.
+
 ## 0.9.71 — Releases
 
 - **Each version is now published as a GitHub release with `dwelldeck.js` attached,** and HACS installs from it. Every install and update shows as a download on the Releases page, and the README has a downloads badge.

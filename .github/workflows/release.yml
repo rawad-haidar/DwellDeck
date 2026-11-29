@@ -1,6 +1,6 @@
 name: Release
-# Each new version on main becomes a GitHub release with dwelldeck.js attached. HACS installs that
-# file, so every install and update shows as a download on the Releases page.
+# Each new version on main becomes a GitHub release with dwelldeck.js attached. The Marketplace installs that
+# file (Settings → Marketplace, formerly HACS), so every install and update shows as a download.
 on:
   push:
     branches: [main]
