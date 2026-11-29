@@ -245,3 +245,15 @@ test('history intervals from setup: a point every 5 minutes, lines every hour', 
   assert.equal((html.match(/<line x1="[\d.]+" y1="12"/g) || []).length, 5, 'a grid line every hour');
   delete globalThis.window;
 });
+
+test('Energy page: the history above, the generator at the bottom', async () => {
+  const {designEnergy} = await import('../src/energy.mjs');
+  const inv = id => ({entity_id: id, state: '100', attributes: {unit_of_measurement: 'W', state_class: 'measurement'}});
+  const all = {...states, ...Object.fromEntries(['sensor.inverter_pv_power', 'sensor.inverter_load_power'].map(id => [id, inv(id)]))};
+  const output = {views: [{path: 'energy', sections: [{type: 'grid', cards: [{type: 'custom:mini-graph-card', entities: [{entity: 'sensor.inverter_pv_power', name: 'Solar'}, {entity: 'sensor.inverter_load_power', name: 'Load'}]}]}]}]};
+  const view = designEnergy(output, {config: {}, hass: {states: all}}).views[0];
+  const headings = view.sections.map(section => section.cards[0]?.heading);
+  assert(headings.includes('History') && headings.includes('Generator'), headings.join(', '));
+  assert.equal(headings.at(-1), 'Generator', 'the generator section is last');
+  assert(headings.indexOf('History') < headings.indexOf('Generator'));
+});
