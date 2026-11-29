@@ -43,7 +43,7 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     const help=document.createElement('p');help.textContent='Install missing items using the links, then refresh this page. Browser Mod also needs its integration set up in Devices & services. No theme file or configuration.yaml change is needed.';container.append(help);
     for(const item of dependencyStatus(this._hass,customElements)){
       const row=document.createElement('p');const label=document.createElement('span');label.textContent=`${item.ready?'✓ Ready':'○ Not detected'} · ${item.name} `;
-      const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=item.ready?'Open in HACS':'Install in HACS';row.append(label,link);container.append(row);
+      const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=item.ready?'Open in the Marketplace':'Install from the Marketplace';row.append(label,link);container.append(row);
     }
     const check=document.createElement('button');check.textContent='Check again';check.onclick=()=>this.renderDependencies();container.append(check);
   }

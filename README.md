@@ -1,6 +1,6 @@
 # DwellDeck
 
-[![Downloads](https://img.shields.io/github/downloads/rawad-haidar/DwellDeck/total?label=HACS%20downloads)](https://github.com/rawad-haidar/DwellDeck/releases)
+[![Downloads](https://img.shields.io/github/downloads/rawad-haidar/DwellDeck/total?label=downloads)](https://github.com/rawad-haidar/DwellDeck/releases)
 
 **Your command center. Your entities. The original design.**
 
@@ -12,13 +12,13 @@ The Security page shows live **human** and **vehicle** detection for your camera
 
 Each camera appears as a tile that glows while something is detected. Tap a tile to see the latest **snapshot** of each human and vehicle detection and the live camera view. To save snapshots, open **Edit dashboard**, press **Set up detection snapshots**, then **Save**. This creates one automation, *DwellDeck · Detection snapshots*, that saves a picture from the sensor's camera each time a detection starts, replacing the previous one. Pictures are stored in `/media/dwelldeck/snapshots`, which needs a Home Assistant login to view. A sensor is linked to the camera on the same device, or else to a camera whose name starts with the camera name (for example *Front Gate Main* for *Front Gate Smart Motion Human*); main streams are preferred over sub streams. Press the button again after adding cameras or sensors. UI automations must be enabled (`automation: !include automations.yaml` in `configuration.yaml`, the default).
 
-## New in 0.9.71
+## New in 0.9.72
 
 Each TV is one compact card: its status and what is playing, power, volume, and tabs that open inside the card: **Remote**, **Apps**, **Sources** (HDMI, TV, home screen) and **Keyboard**. It works with the Android TV Remote, Android Debug Bridge and Apple TV integrations, and a TV added through more than one of them shows as one card. For the Android TV keyboard, turn on the integration's option for the current app name and keyboard input.
 
 ## New in 0.9.0
 
-The Home page opens with a live weather hero: the sky follows the real sun, weather moves across it, and a 6-hour forecast, sunrise or sunset countdown, wind, humidity and solar output sit at the bottom. The new **Lamplight** palette is the default (see below). To check which version your browser loaded, open the browser console: it shows **DwellDeck 0.9.71**.
+The Home page opens with a live weather hero: the sky follows the real sun, weather moves across it, and a 6-hour forecast, sunrise or sunset countdown, wind, humidity and solar output sit at the bottom. The new **Lamplight** palette is the default (see below). To check which version your browser loaded, open the browser console: it shows **DwellDeck 0.9.72**.
 
 ## New in 0.8.1
 
@@ -47,17 +47,17 @@ The shared JavaScript contains neutral entity placeholders, not a household’s 
 
 ## Easy installation
 
-[![Install DwellDeck in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=rawad-haidar&repository=DwellDeck&category=plugin)
+[![Open DwellDeck in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=rawad-haidar&repository=DwellDeck&category=plugin)
 
 1. **Install:** click the button above, open your Home Assistant, add the repository if prompted and download DwellDeck. Refresh the browser.
 2. **Create:** go to **Settings → Dashboards → Add dashboard → DwellDeck · Original design**.
-3. **Configure:** the setup screen shows which dependencies are missing, with an **Install in HACS** link for each. Install those items, refresh, then choose your rooms and entities and save.
+3. **Configure:** the setup screen shows which dependencies are missing, with an **Install from the Marketplace** link for each. Install those items, refresh, then choose your rooms and entities and save.
 
 **No theme file, no configuration.yaml changes and no YAML dashboard paste on the normal install path.** Colors are included, and the dashboard URL is detected automatically. Advanced overrides remain available.
 
-Home Assistant/HACS must already be available. This is a guided installation: HACS handles downloads, and users approve installation and configure Browser Mod. It does not silently install integrations or change server settings.
+DwellDeck installs from the **Marketplace** (Settings → Marketplace), built into Home Assistant since 2026.11; on older versions it's HACS. This is a guided installation: the Marketplace handles downloads, and users approve installation and configure Browser Mod. It does not silently install integrations or change server settings.
 
-If the HACS button cannot open your instance, add `https://github.com/rawad-haidar/DwellDeck` as a custom repository with category **Dashboard** (Plugin in some versions), then download it. See [the short install guide](INSTALL.md) for troubleshooting.
+If the button cannot open your instance, add `https://github.com/rawad-haidar/DwellDeck` in **Settings → Marketplace** as a custom repository with category **Dashboard**, then download it (Home Assistant asks for a GitHub connection for repositories added by hand). See [the short install guide](INSTALL.md) for troubleshooting.
 
 ### Required dependencies
 
@@ -65,10 +65,10 @@ These preserve the original dashboard’s custom-card design. The setup screen c
 
 | Component | Install |
 | --- | --- |
-| Button Card | [Open in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=custom-cards&repository=button-card&category=plugin) |
-| card-mod | [Open in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=lovelace-card-mod&category=plugin) |
-| Mini Graph Card | [Open in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=kalkih&repository=mini-graph-card&category=plugin) |
-| Browser Mod | [Open in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=hass-browser_mod&category=integration) |
+| Button Card | [Open in the Marketplace](https://my.home-assistant.io/redirect/hacs_repository/?owner=custom-cards&repository=button-card&category=plugin) |
+| card-mod | [Open in the Marketplace](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=lovelace-card-mod&category=plugin) |
+| Mini Graph Card | [Open in the Marketplace](https://my.home-assistant.io/redirect/hacs_repository/?owner=kalkih&repository=mini-graph-card&category=plugin) |
+| Browser Mod | [Open in the Marketplace](https://my.home-assistant.io/redirect/hacs_repository/?owner=thomasloven&repository=hass-browser_mod&category=integration) |
 
 After installing Browser Mod, follow its instructions to add its integration in **Devices & services**. Its popup service must be available. A restart may be required by that integration. History charts also require retained Recorder data.
 
@@ -80,9 +80,9 @@ The built-in colors use card-mod and do not require a separately installed theme
 
 ### Manual fallback
 
-Copy `dwelldeck.js` to Home Assistant’s `www` folder, register `/local/dwelldeck.js?v=0.9.71` as a JavaScript module in dashboard Resources, and refresh. Then create the community dashboard as above. If the picker is unavailable, create a blank dashboard and paste `examples/dashboard.yaml` into its raw configuration editor.
+Copy `dwelldeck.js` to Home Assistant’s `www` folder, register `/local/dwelldeck.js?v=0.9.72` as a JavaScript module in dashboard Resources, and refresh. Then create the community dashboard as above. If the picker is unavailable, create a blank dashboard and paste `examples/dashboard.yaml` into its raw configuration editor.
 
-HACS registers its own resource URL. Do not manually add a second URL with different capitalization; use the directory HACS actually installed.
+The Marketplace registers its own resource URL. Do not manually add a second URL with different capitalization; use the directory the Marketplace actually installed.
 
 ## Configure rooms
 
@@ -160,7 +160,7 @@ Some original summaries discover additional entities from Home Assistant state d
 
 Version 0.8.1 includes live Home Assistant layout and editor checks. Automated tests cover the 15-view structure, central replacement, popup synchronization, area discovery, source immutability, navigation validation and strategy registration. A private round-trip comparison verifies that binding the source household’s entities reproduces every original card, template, style and action, apart from the requested dashboard title and URL prefix.
 
-The restored Home page and central editor have been checked in Home Assistant. No device actions were invoked during validation. Full climate/media/camera control behavior and a fresh HACS installation remain to be tested before calling this a stable release.
+The restored Home page and central editor have been checked in Home Assistant. No device actions were invoked during validation. Full climate/media/camera control behavior and a fresh Marketplace installation remain to be tested before calling this a stable release.
 
 ## Development
 
@@ -172,7 +172,7 @@ npm run check
 npm test
 ```
 
-Edit the sources in `src/`, never `dwelldeck.js` directly. `npm run build` bundles them into the single `dwelldeck.js` file HACS serves.
+Edit the sources in `src/`, never `dwelldeck.js` directly. `npm run build` bundles them into the single `dwelldeck.js` file the Marketplace installs. Each version is published as a GitHub release with `dwelldeck.js` attached, and the Marketplace installs from the newest release.
 
 | Path | Contents |
 | --- | --- |
@@ -192,7 +192,7 @@ Golden tests in `tests/golden.test.mjs` hash the generated dashboard for many co
 
 ## Publish and update
 
-Upload this folder’s contents to the repository root. Keep `dwelldeck.js`, `hacs.json`, `README.md` and `LICENSE` at the root. Publish `v0.9.71` as a pre-release and attach the JavaScript file. Include the theme folder in the repository. See `GITHUB_SETUP.md`.
+Upload this folder’s contents to the repository root. Keep `dwelldeck.js`, `hacs.json`, `README.md` and `LICENSE` at the root. Releases are published automatically: when the version in `package.json` changes on `main`, the Release workflow creates `v<version>` with `dwelldeck.js` attached. Include the theme folder in the repository. See `GITHUB_SETUP.md`.
 
 Do not upload private dashboard backups, source household entity bindings, Home Assistant configuration files or unredacted screenshots. The supplied package has been checked separately for those files.
 
