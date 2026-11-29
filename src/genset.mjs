@@ -300,6 +300,8 @@ export function dwellGensetHistory(card, hass, cfg) {
     const top = Math.max(1000, ...minutes.map(m => m.avg)) * 1.1;
     const y = v => T + (1 - v / top) * (H - T - B);
     const path = minutes.map((m, i) => `${i ? 'L' : 'M'}${x(Math.max(d.from, m.t + MIN / 2)).toFixed(1)},${y(m.avg).toFixed(1)}`).join(' ');
+    // A dot on every minute, for a day or less (longer ranges would only be a solid band of dots).
+    const dots = minutes.length <= 1500 ? minutes.map(m => `<circle cx="${x(Math.max(d.from, m.t + MIN / 2)).toFixed(1)}" cy="${y(m.avg).toFixed(1)}" r="1.6" fill="${cfg.c.onText}"/>`).join('') : '';
     const shade = runs.map(run => `<rect x="${x(run.start).toFixed(1)}" y="${T}" width="${Math.max(2, x(run.end) - x(run.start)).toFixed(1)}" height="${H - T - B}" fill="${cfg.c.on}" opacity=".55"/>`).join('');
     const ticks = [0, .5, 1].map(f => `<text x="${L - 6}" y="${(y(top / 1.1 * f) + 4).toFixed(1)}" text-anchor="end">${kw(top / 1.1 * f)}</text>`).join('');
     // A line every 30 minutes (every 6 hours past a day and a half), labelled every 2 hours (every day).
@@ -314,7 +316,7 @@ export function dwellGensetHistory(card, hass, cfg) {
       if (major && x(t) > L + 20 && x(t) < W - R - 20) marks += `<text x="${px}" y="${H - 6}" text-anchor="middle">${days ? date(t) : time(t)}</text>`;
     }
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Generator load over time, every minute">${shade}${grid}<line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${cfg.c.line}"/>
-      ${path ? `<path d="${path}" fill="none" stroke="${cfg.c.onText}" stroke-width="1.6" stroke-linejoin="round"/>` : ''}${ticks}${marks}</svg>`;
+      ${path ? `<path d="${path}" fill="none" stroke="${cfg.c.onText}" stroke-width="1.4" stroke-linejoin="round"/>` : ''}${dots}${ticks}${marks}</svg>`;
   };
   const render = () => {
     const d = st.data;
