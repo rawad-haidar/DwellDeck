@@ -60,7 +60,7 @@ export function energyEditorValues(config = {}, hass = {}) {
   const chosen = config.energy || {};
   return {
     solar: setup.solar, home: setup.home, battery: setup.battery, grid: setup.grid, smartload: setup.smartload, battery_soc: setup.soc,
-    battery_charging: chosen.battery_charging || 'negative', grid_import: chosen.grid_import || 'positive',
+    battery_charging: chosen.battery_charging || 'negative', grid_import: chosen.grid_import || 'positive', graph_interval: String(setup.graphEvery),
     ...Object.fromEntries(ENERGY_COMBINE.map(key => [key, setup.modes[{solar_combine: 'solar', home_combine: 'home', battery_combine: 'battery', grid_combine: 'grid', smartload_combine: 'smartload', battery_soc_combine: 'soc', energy_combine: 'energy'}[key]]])),
     ...Object.fromEntries(ENERGY_TOTALS.flatMap(key => [[`today_${key}`, setup.today[key]], [`total_${key}`, setup.total[key]]]))
   };
@@ -85,6 +85,8 @@ export function energySetup(config = {}, hass = {}, slots = {}) {
       smartload: chosen.smartload_combine || 'sum', soc: chosen.battery_soc_combine || 'average', energy: chosen.energy_combine || 'sum'},
     // Sign conventions: Deye and most hybrid inverters report battery discharge and grid import as positive.
     batteryCharging: chosen.battery_charging === 'positive' ? 1 : -1,
+    // The power chart's point interval in minutes, for ranges up to two days.
+    graphEvery: [1, 2, 5, 10, 15, 30, 60].includes(Number(chosen.graph_interval)) ? Number(chosen.graph_interval) : 1,
     gridImport: chosen.grid_import === 'negative' ? -1 : 1,
     today: Object.fromEntries(ENERGY_TOTALS.map(key => [key, chosen[`today_${key}`]?.length ? chosen[`today_${key}`] : inverters.map(inv => inv.today[key]).filter(Boolean)])),
     total: Object.fromEntries(ENERGY_TOTALS.map(key => [key, chosen[`total_${key}`]?.length ? chosen[`total_${key}`] : inverters.map(inv => inv.total[key]).filter(Boolean)]))
@@ -278,7 +280,7 @@ function dwellEnergyHistory(card, hass, cfg) {
         const powerIds = [...new Set([...cfg.power.solar, ...cfg.power.home, ...cfg.power.battery, ...(cfg.power.grid || []), ...(cfg.power.smartload || []), ...cfg.soc])];
         const res = await hass.callWS({type: 'history/history_during_period', start_time: from.toISOString(), end_time: to.toISOString(),
           entity_ids: powerIds, minimal_response: true, no_attributes: true, significant_changes_only: false});
-        const MIN = 60000, a = Math.floor(from.getTime() / MIN) * MIN, b = Math.min(to.getTime(), Date.now());
+        const MIN = (cfg.graphEvery || 1) * 60000, a = Math.floor(from.getTime() / MIN) * MIN, b = Math.min(to.getTime(), Date.now());
         const mstarts = [];
         for (let t = a; t < b; t += MIN) mstarts.push(t);
         const perMinute = id => {
@@ -306,7 +308,7 @@ function dwellEnergyHistory(card, hass, cfg) {
           })}];
         };
         const sign = (list, k) => list.map(item => ({...item, values: item.values.map(v => v === null ? null : v * k)}));
-        if (mstarts.length) st.data.minute = {starts: mstarts,
+        if (mstarts.length) st.data.minute = {starts: mstarts, every: cfg.graphEvery || 1,
           solarW: joined(cfg.power.solar, m.solar, 'Solar'), homeW: joined(cfg.power.home, m.home, 'Home'),
           batteryW: sign(joined(cfg.power.battery, m.battery, 'Battery'), cfg.batteryCharging),
           gridW: sign(joined(cfg.power.grid || [], m.grid, 'Grid'), cfg.gridImport || 1),
@@ -387,7 +389,7 @@ function dwellEnergyHistory(card, hass, cfg) {
       ((p, every) => ({id: 'power', kind: 'line', unit: 'W', title: `Power (W), average ${every}`, starts: p.starts, minute: !!p.minute,
         note: 'Battery: above zero charging, below zero discharging. Grid: above zero importing. Battery level (off at first) on the right scale.', list: [...paint(p.solarW, '#f2c14e'), ...paint(p.homeW, '#b9a3e3'), ...paint(p.batteryW || [], '#a8c49a'),
         ...paint(p.gridW || [], '#8fb8d0'), ...paint(p.smartW || [], '#e39a7a'),
-        ...paint(p.soc, '#7fd1c1').map(item => ({...item, name: item.name.replace(/^Battery/, 'Battery level'), axis: 'right', unit: '%'}))]}))(d.minute ? {...d.minute, minute: true} : d, d.minute ? 'per minute' : per),
+        ...paint(p.soc, '#7fd1c1').map(item => ({...item, name: item.name.replace(/^Battery/, 'Battery level'), axis: 'right', unit: '%'}))]}))(d.minute ? {...d.minute, minute: true} : d, d.minute ? (d.minute.every > 1 ? `every ${d.minute.every === 60 ? 'hour' : d.minute.every + ' minutes'}` : 'per minute') : per),
       {id: 'soc', kind: 'line', unit: '%', title: 'Battery level, %', fixed: [0, 100],
         list: [...(d.socMax[0] ? [{name: 'Low to high', color: '#a8c49a', values: d.socMax[0].values, band: d.socMin[0].values}] : []), ...paint(d.soc, '#a8c49a')]}
     ].map(spec => ({...spec, list: spec.list.filter(item => item.values.some(v => v !== null && (spec.kind === 'line' || v)))})).filter(spec => spec.list.some(item => !item.band));
@@ -561,7 +563,7 @@ function dwellEnergyHistory(card, hass, cfg) {
 }
 
 function historyCard(setup) {
-  const cfg = {key: 'energy', totals: setup.total, power: {solar: setup.solar, home: setup.home, battery: setup.battery, grid: setup.grid, smartload: setup.smartload}, batteryCharging: setup.batteryCharging, gridImport: setup.gridImport, soc: setup.soc, modes: setup.modes, names: setup.names,
+  const cfg = {key: 'energy', totals: setup.total, power: {solar: setup.solar, home: setup.home, battery: setup.battery, grid: setup.grid, smartload: setup.smartload}, batteryCharging: setup.batteryCharging, gridImport: setup.gridImport, graphEvery: setup.graphEvery, soc: setup.soc, modes: setup.modes, names: setup.names,
     c: {text: EN_C.text, muted: EN_C.muted, line: EN_C.line, on: EN_C.on, onText: EN_C.onText}};
   return {
     type: 'custom:button-card', show_name: false, show_icon: false, show_state: false, show_label: false,

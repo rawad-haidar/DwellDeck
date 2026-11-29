@@ -69,6 +69,9 @@ export function gensetSetup(config = {}, hass = {}) {
     status: pick('status', sensor('(?:status|state)_code')),
     statusCodes: own.status_codes && typeof own.status_codes === 'object' ? own.status_codes : null,
     warmup: Number(own.warmup) > 0 ? Number(own.warmup) : 180,
+    // The history graph's point interval and the history lines' interval, in minutes (DwellDeck setup).
+    graphEvery: [1, 2, 5, 10, 15, 30, 60].includes(Number(own.graph_interval)) ? Number(own.graph_interval) : 1,
+    historyEvery: [10, 15, 20, 30, 60, 120].includes(Number(own.history_interval)) ? Number(own.history_interval) : 30,
     cooldown: Number(own.cooldown) > 0 ? Number(own.cooldown) : 300,
     scripts: {
       auto: own.scripts?.auto ?? script('auto(?:_mode)?'), manual: own.scripts?.manual ?? script('manual(?:_mode)?'),
@@ -232,7 +235,8 @@ export function dwellGensetHistory(card, hass, cfg) {
     }
     return out;
   };
-  const MIN = 60000, HALF = 30 * MIN;
+  const MIN = 60000, HALF = (cfg.historyEvery || 30) * MIN, EVERY = (cfg.graphEvery || 1) * MIN;
+  const every = n => n === 60 ? 'Every hour' : n === 120 ? 'Every 2 hours' : `Every ${n} minutes`;
   const analyse = d => {
     // Only the controller's own reading marks a run: the inverter side also shows mains power.
     const own = d.rows[cfg.power] || [];
@@ -296,17 +300,18 @@ export function dwellGensetHistory(card, hass, cfg) {
     const power = powerOf(d).filter(r => Number.isFinite(r.v));
     // The load averaged over every minute.
     const end = Math.min(d.to, Date.now());
-    const minutes = power.length ? slots(power, Math.floor(d.from / MIN) * MIN, end, MIN) : [];
+    // The load averaged over every point (every minute unless setup says otherwise).
+    const minutes = power.length ? slots(power, Math.floor(d.from / EVERY) * EVERY, end, EVERY) : [];
     const top = Math.max(1000, ...minutes.map(m => m.avg)) * 1.1;
     const y = v => T + (1 - v / top) * (H - T - B);
-    const path = minutes.map((m, i) => `${i ? 'L' : 'M'}${x(Math.max(d.from, m.t + MIN / 2)).toFixed(1)},${y(m.avg).toFixed(1)}`).join(' ');
+    const path = minutes.map((m, i) => `${i ? 'L' : 'M'}${x(Math.max(d.from, m.t + EVERY / 2)).toFixed(1)},${y(m.avg).toFixed(1)}`).join(' ');
     // A dot on every minute, for a day or less (longer ranges would only be a solid band of dots).
-    const dots = minutes.length <= 1500 ? minutes.map(m => `<circle cx="${x(Math.max(d.from, m.t + MIN / 2)).toFixed(1)}" cy="${y(m.avg).toFixed(1)}" r="1.6" fill="${cfg.c.onText}"/>`).join('') : '';
+    const dots = minutes.length <= 1500 ? minutes.map(m => `<circle cx="${x(Math.max(d.from, m.t + EVERY / 2)).toFixed(1)}" cy="${y(m.avg).toFixed(1)}" r="1.6" fill="${cfg.c.onText}"/>`).join('') : '';
     const shade = runs.map(run => `<rect x="${x(run.start).toFixed(1)}" y="${T}" width="${Math.max(2, x(run.end) - x(run.start)).toFixed(1)}" height="${H - T - B}" fill="${cfg.c.on}" opacity=".55"/>`).join('');
     const ticks = [0, .5, 1].map(f => `<text x="${L - 6}" y="${(y(top / 1.1 * f) + 4).toFixed(1)}" text-anchor="end">${kw(top / 1.1 * f)}</text>`).join('');
     // A line every 30 minutes (every 6 hours past a day and a half), labelled every 2 hours (every day).
     const days = (d.to - d.from) > 36 * 3600000;
-    const step = days ? 6 * 3600000 : HALF, label = days ? 24 * 3600000 : 2 * 3600000;
+    const step = days ? 6 * 3600000 : HALF, label = days ? 24 * 3600000 : Math.max(2 * 3600000, HALF);
     const zone = new Date(d.from).getTimezoneOffset() * MIN;
     let grid = '', marks = '';
     for (let t = Math.ceil((d.from - zone) / step) * step + zone; t <= d.to; t += step) {
@@ -315,7 +320,7 @@ export function dwellGensetHistory(card, hass, cfg) {
       grid += `<line x1="${px}" y1="${T}" x2="${px}" y2="${H - B}" stroke="${cfg.c.line}" stroke-width="${major ? 1.2 : .7}" opacity="${major ? 1 : .55}"/>`;
       if (major && x(t) > L + 20 && x(t) < W - R - 20) marks += `<text x="${px}" y="${H - 6}" text-anchor="middle">${days ? date(t) : time(t)}</text>`;
     }
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Generator load over time, every minute">${shade}${grid}<line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${cfg.c.line}"/>
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Generator load over time">${shade}${grid}<line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${cfg.c.line}"/>
       ${path ? `<path d="${path}" fill="none" stroke="${cfg.c.onText}" stroke-width="1.4" stroke-linejoin="round"/>` : ''}${dots}${ticks}${marks}</svg>`;
   };
   const render = () => {
@@ -328,7 +333,7 @@ export function dwellGensetHistory(card, hass, cfg) {
     const stat = (label, value) => `<div class="st"><div class="sl">${label}</div><div class="sv">${value}</div></div>`;
     const rows = runs.slice().reverse().map(run => `<div class="run"><div class="rt"><b>${date(run.start)}</b> · ${time(run.start)} → ${run.running ? '<span class="now">running</span>' : time(run.end)}</div>
       <div class="rm"><span>${long(run.end - run.start)}</span><span>${run.kwh.toFixed(1)} kWh</span><span>avg ${kw(run.avg)}</span><span>peak ${kw(run.peak)}</span>${run.hot !== null ? `<span>max ${Math.round(run.hot)} °C</span>` : ''}</div>
-      ${run.halves.length > 1 ? `<details class="hv" data-run="${run.start}"${st.open?.[run.start] ? ' open' : ''}><summary>Every 30 minutes</summary>${run.halves.map(h => `<div class="hr"><span>${time(h.from)} → ${time(h.to)}</span><span>avg ${kw(h.avg)}</span><span>${h.kwh.toFixed(1)} kWh</span>${h.hot !== null ? `<span>${Math.round(h.hot)} °C</span>` : '<span></span>'}</div>`).join('')}</details>` : ''}</div>`).join('');
+      ${run.halves.length > 1 ? `<details class="hv" data-run="${run.start}"${st.open?.[run.start] ? ' open' : ''}><summary>${every(cfg.historyEvery || 30)}</summary>${run.halves.map(h => `<div class="hr"><span>${time(h.from)} → ${time(h.to)}</span><span>avg ${kw(h.avg)}</span><span>${h.kwh.toFixed(1)} kWh</span>${h.hot !== null ? `<span>${Math.round(h.hot)} °C</span>` : '<span></span>'}</div>`).join('')}</details>` : ''}</div>`).join('');
     return `<div class="gnh">${pick}
       <div class="sts">${stat('Running time', total ? long(total) : '0 min')}${stat('Energy', kwh.toFixed(1) + ' kWh')}${stat('Starts', runs.length)}</div>
       <div class="blk">${chart(d, runs)}</div>
@@ -429,7 +434,8 @@ export function gensetSection(setup) {
   const cards = [{type: 'heading', heading: 'Generator', icon: 'mdi:engine', heading_style: 'title'}, panel];
     if (buttons.length) cards.push({type: 'grid', columns: 4, square: false, cards: buttons, grid_options: {columns: 'full'}});
   // History: runs, running time and energy, worked out from the recorder (no counters needed).
-  const historyCfg = {rpm: setup.rpm, frequency: setup.frequency, power: setup.power, powerBackup: setup.powerBackup, coolant: setup.coolant, voltage: setup.voltage, c: cfg.c};
+  const historyCfg = {rpm: setup.rpm, frequency: setup.frequency, power: setup.power, powerBackup: setup.powerBackup, coolant: setup.coolant, voltage: setup.voltage,
+    graphEvery: setup.graphEvery, historyEvery: setup.historyEvery, c: cfg.c};
   cards.push({type: 'heading', heading: 'Generator history', icon: 'mdi:history', heading_style: 'subtitle'}, {
     type: 'custom:button-card', show_name: false, show_icon: false, show_state: false, show_label: false,
     tap_action: {action: 'none'}, hold_action: {action: 'none'}, variables: {dwell_static: true}, triggers_update: [setup.rpm || setup.frequency].filter(Boolean),
