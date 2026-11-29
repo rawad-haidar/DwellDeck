@@ -12,6 +12,7 @@ const s = (id, state, unit, name) => [`sensor.electric_room_inverter_${id}`, {st
 const both = (key, unit, master, slave, label) => [s(`master_${key}`, master, unit, `Inverter Master ${label}`), s(`slave_${key}`, slave, unit, `Inverter Slave ${label}`)];
 const states = Object.fromEntries([
   ...both('pv_power', 'W', 0, 20, 'PV Power'), ...both('battery_power', 'W', 1039, 945, 'Battery Power'), ...both('grid_power', 'W', 0, 0, 'Grid Power'),
+  ...both('smartload_power', 'W', 0, 0, 'SmartLoad Power'),
   ...both('power', 'W', 938, 919, 'Power'), ...both('load_power', 'W', 938, 9190, 'Load Power'), ...both('battery', '%', 70, 70, 'Battery'),
   ...both('pv1_power', 'W', 0, 20, 'PV1 Power'),
   ...both('today_production', 'kWh', 24.6, 23.6, 'Today Production'), ...both('today_load_consumption', 'kWh', 20.6, 20.3, 'Today Load Consumption'),
@@ -176,18 +177,31 @@ test('the power chart includes the battery, and tapping a legend name switches i
   Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass);
   await new Promise(resolve => setTimeout(resolve, 20));
   const before = Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass);
-  assert(before.includes('Solar, home and battery power'));
+  assert(before.includes('Power (W), average'));
   assert(before.includes('data-name="Battery"'));
   // Deye reports discharge as positive: drawn below zero.
-  assert(/text-anchor="end">-\d/.test(before.slice(before.indexOf('Solar, home and battery power'))), 'discharging goes below zero');
-  const lines = html => (html.slice(html.indexOf('Solar, home and battery power')).split('Battery level, %')[0].match(/<polyline/g) || []).length;
-  assert.equal(lines(before), 4, 'solar, home, battery power and battery level');
-  assert(before.includes('data-name="Battery level"') && before.includes('>100%</text>'), 'battery level on its own % scale');
+  assert(/text-anchor="end">-\d/.test(before.slice(before.indexOf('Power (W), average'))), 'discharging goes below zero');
+  const lines = html => (html.slice(html.indexOf('Power (W), average')).split('Battery level, %')[0].match(/<polyline/g) || []).length;
+  const shown = lines(before);
+  assert(before.includes('lgi off" data-chart="power" data-name="Battery level"'), 'battery level starts switched off');
+  assert(before.includes('data-chart="power" data-name="Grid"') && before.includes('data-chart="power" data-name="Smart load"'), 'grid and smart load lines');
+  assert(!before.includes('lgi off" data-chart="power" data-name="Grid"'), 'grid starts switched on');
+  const level = {dataset: {chart: 'power', name: 'Battery level'}, closest: sel => sel === '.eh' ? {dataset: {key: 'energy'}} : null};
+  window.__dwellHistUi.toggle(level);
+  const withLevel = Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass);
+  assert.equal(lines(withLevel), shown + 1, 'battery level switched on');
+  assert(withLevel.includes('>100%</text>'), 'battery level on its own % scale');
   const button = {dataset: {chart: 'power', name: 'Battery'}, closest: sel => sel === '.eh' ? {dataset: {key: 'energy'}} : null};
   window.__dwellHistUi.toggle(button);
   const after = Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass);
-  assert.equal(lines(after), 3, 'battery line switched off');
+  assert.equal(lines(after), shown, 'battery line switched off');
   assert(after.includes('lgi off" data-chart="power" data-name="Battery"'));
   window.__dwellHistUi.toggle(button);
-  assert.equal(lines(Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass)), 4, 'and back on');
+  assert.equal(lines(Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass)), shown + 1, 'and back on');
+});
+
+test('the smart load output is found on each inverter', () => {
+  const found = discoverInverters({states});
+  assert.deepEqual(found.map(inv => inv.smartload), ['sensor.electric_room_inverter_master_smartload_power', 'sensor.electric_room_inverter_slave_smartload_power']);
+  assert.deepEqual(energySetup({}, {states}).smartload, found.map(inv => inv.smartload));
 });

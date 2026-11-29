@@ -23,6 +23,7 @@ export function discoverInverters(hass = {}) {
     pv: pick(prefix, 'pv_power'),
     battery: pick(prefix, 'battery_power'),
     grid: pick(prefix, 'grid_power'),
+    smartload: pick(prefix, 'smartload_power', 'smart_load_power'),
     // The inverter's output is what the house uses; some inverters report a wrong load power.
     load: pick(prefix, 'power', 'output_power', 'load_power'),
     soc: pick(prefix, 'battery', 'battery_soc'),
@@ -40,7 +41,7 @@ export function discoverInverters(hass = {}) {
 }
 
 export const ENERGY_TOTALS = ['solar', 'home', 'charge', 'discharge', 'import', 'export'];
-export const ENERGY_COMBINE = ['solar_combine', 'home_combine', 'battery_combine', 'grid_combine', 'battery_soc_combine', 'energy_combine'];
+export const ENERGY_COMBINE = ['solar_combine', 'home_combine', 'battery_combine', 'grid_combine', 'smartload_combine', 'battery_soc_combine', 'energy_combine'];
 
 // Short names for sensors drawn one per line: the words that differ between them ("Master", "Slave").
 export function shortNames(ids, hass = {}) {
@@ -58,9 +59,9 @@ export function energyEditorValues(config = {}, hass = {}) {
   const setup = energySetup(config, hass);
   const chosen = config.energy || {};
   return {
-    solar: setup.solar, home: setup.home, battery: setup.battery, grid: setup.grid, battery_soc: setup.soc,
+    solar: setup.solar, home: setup.home, battery: setup.battery, grid: setup.grid, smartload: setup.smartload, battery_soc: setup.soc,
     battery_charging: chosen.battery_charging || 'negative', grid_import: chosen.grid_import || 'positive',
-    ...Object.fromEntries(ENERGY_COMBINE.map(key => [key, setup.modes[{solar_combine: 'solar', home_combine: 'home', battery_combine: 'battery', grid_combine: 'grid', battery_soc_combine: 'soc', energy_combine: 'energy'}[key]]])),
+    ...Object.fromEntries(ENERGY_COMBINE.map(key => [key, setup.modes[{solar_combine: 'solar', home_combine: 'home', battery_combine: 'battery', grid_combine: 'grid', smartload_combine: 'smartload', battery_soc_combine: 'soc', energy_combine: 'energy'}[key]]])),
     ...Object.fromEntries(ENERGY_TOTALS.flatMap(key => [[`today_${key}`, setup.today[key]], [`total_${key}`, setup.total[key]]]))
   };
 }
@@ -77,17 +78,18 @@ export function energySetup(config = {}, hass = {}, slots = {}) {
     home: fallback(list('home', inv => inv.load), slots.home),
     battery: list('battery', inv => inv.battery),
     grid: list('grid', inv => inv.grid),
+    smartload: list('smartload', inv => inv.smartload),
     soc: fallback(chosen.battery_soc ? [].concat(chosen.battery_soc) : inverters.map(inv => inv.soc).filter(Boolean), slots.soc),
     // How several sensors in one field combine: added up, averaged, or one line each.
     modes: {solar: chosen.solar_combine || 'sum', home: chosen.home_combine || 'sum', battery: chosen.battery_combine || 'sum', grid: chosen.grid_combine || 'sum',
-      soc: chosen.battery_soc_combine || 'average', energy: chosen.energy_combine || 'sum'},
+      smartload: chosen.smartload_combine || 'sum', soc: chosen.battery_soc_combine || 'average', energy: chosen.energy_combine || 'sum'},
     // Sign conventions: Deye and most hybrid inverters report battery discharge and grid import as positive.
     batteryCharging: chosen.battery_charging === 'positive' ? 1 : -1,
     gridImport: chosen.grid_import === 'negative' ? -1 : 1,
     today: Object.fromEntries(ENERGY_TOTALS.map(key => [key, chosen[`today_${key}`]?.length ? chosen[`today_${key}`] : inverters.map(inv => inv.today[key]).filter(Boolean)])),
     total: Object.fromEntries(ENERGY_TOTALS.map(key => [key, chosen[`total_${key}`]?.length ? chosen[`total_${key}`] : inverters.map(inv => inv.total[key]).filter(Boolean)]))
   };
-  setup.names = Object.assign({}, ...[setup.solar, setup.home, setup.battery, setup.grid, setup.soc, ...Object.values(setup.today), ...Object.values(setup.total)]
+  setup.names = Object.assign({}, ...[setup.solar, setup.home, setup.battery, setup.grid, setup.smartload, setup.soc, ...Object.values(setup.today), ...Object.values(setup.total)]
     .map(list => shortNames(list, hass)));
   return setup;
 }
@@ -238,7 +240,7 @@ function dwellEnergyHistory(card, hass, cfg) {
     const asked = `${st.range}|${st.from}|${st.to}|${from.toDateString()}|${Math.floor(Date.now() / 300000)}`;
     if (st.loading || st.asked === asked) return;
     Object.assign(st, {loading: true, asked});
-    const ids = [...new Set([...Object.values(cfg.totals).flat(), ...cfg.power.solar, ...cfg.power.home, ...cfg.power.battery, ...cfg.soc])];
+    const ids = [...new Set([...Object.values(cfg.totals).flat(), ...cfg.power.solar, ...cfg.power.home, ...cfg.power.battery, ...(cfg.power.grid || []), ...(cfg.power.smartload || []), ...cfg.soc])];
     try {
       const stats = await hass.callWS({type: 'recorder/statistics_during_period', start_time: from.toISOString(), end_time: to.toISOString(),
         statistic_ids: ids, period, types: ['change', 'mean', 'min', 'max'], units: {energy: 'kWh', power: 'W'}});
@@ -265,6 +267,9 @@ function dwellEnergyHistory(card, hass, cfg) {
         solarW: combine(cfg.power.solar, 'mean', m.solar, 'Solar'), homeW: combine(cfg.power.home, 'mean', m.home, 'Home'),
         // Battery power with charging above zero and discharging below, whatever sign the inverter uses.
         batteryW: combine(cfg.power.battery, 'mean', m.battery, 'Battery').map(item => ({...item, values: item.values.map(v => v === null ? null : v * cfg.batteryCharging)})),
+        // Grid power with importing above zero and exporting below.
+        gridW: combine(cfg.power.grid || [], 'mean', m.grid, 'Grid').map(item => ({...item, values: item.values.map(v => v === null ? null : v * (cfg.gridImport || 1))})),
+        smartW: combine(cfg.power.smartload || [], 'mean', m.smartload || 'sum', 'Smart load'),
         soc: combine(cfg.soc, 'mean', m.soc, 'Battery'),
         socMin: m.soc === 'each' ? [] : combine(cfg.soc, 'min', 'average', 'Battery'), socMax: m.soc === 'each' ? [] : combine(cfg.soc, 'max', 'average', 'Battery')};
     } catch (e) {
@@ -333,11 +338,14 @@ function dwellEnergyHistory(card, hass, cfg) {
     aria-pressed="${isOff(chartId, name) ? 'false' : 'true'}" onclick="event.stopPropagation();window.__dwellHistUi.toggle(this)"><i style="background:${color};opacity:${Math.max(0.35, 1 - (shade || 0) * 0.3)}"></i>${esc(name)}${extra ? ` <b>${extra}</b>` : ''}</button>`).join('')}</div>`;
   // The charts of the picked range, kept so a chart can be opened large.
   const specs = d => {
+    // The battery level starts switched off in the power chart (it has its own chart below).
+    if (!st.hidden.power && d.soc) st.hidden.power = d.soc.map(item => item.name.replace(/^Battery/, 'Battery level'));
     const per = d.period === 'hour' ? 'per hour' : 'per day';
     return [
       {id: 'energy', kind: 'bar', unit: 'kWh', title: `Solar and home, kWh ${per}`, list: [...paint(d.solarE, '#f2c14e'), ...paint(d.homeE, '#b9a3e3')]},
       {id: 'flows', kind: 'bar', unit: 'kWh', title: `Battery and grid, kWh ${per}`, list: [...paint(d.charge, '#a8c49a'), ...paint(d.discharge, '#6f9a6a'), ...paint(d.import, '#8fb8d0'), ...paint(d.export, '#5d8aa6')]},
-      {id: 'power', kind: 'line', unit: 'W', title: `Solar, home and battery power (W), average ${per}`, note: 'Battery: above zero charging, below zero discharging. Battery level on the right scale.', list: [...paint(d.solarW, '#f2c14e'), ...paint(d.homeW, '#b9a3e3'), ...paint(d.batteryW || [], '#a8c49a'),
+      {id: 'power', kind: 'line', unit: 'W', title: `Power (W), average ${per}`, note: 'Battery: above zero charging, below zero discharging. Grid: above zero importing. Battery level (off at first) on the right scale.', list: [...paint(d.solarW, '#f2c14e'), ...paint(d.homeW, '#b9a3e3'), ...paint(d.batteryW || [], '#a8c49a'),
+        ...paint(d.gridW || [], '#8fb8d0'), ...paint(d.smartW || [], '#e39a7a'),
         ...paint(d.soc, '#7fd1c1').map(item => ({...item, name: item.name.replace(/^Battery/, 'Battery level'), axis: 'right', unit: '%'}))]},
       {id: 'soc', kind: 'line', unit: '%', title: 'Battery level, %', fixed: [0, 100],
         list: [...(d.socMax[0] ? [{name: 'Low to high', color: '#a8c49a', values: d.socMax[0].values, band: d.socMin[0].values}] : []), ...paint(d.soc, '#a8c49a')]}
@@ -502,7 +510,7 @@ function dwellEnergyHistory(card, hass, cfg) {
 }
 
 function historyCard(setup) {
-  const cfg = {key: 'energy', totals: setup.total, power: {solar: setup.solar, home: setup.home, battery: setup.battery}, batteryCharging: setup.batteryCharging, soc: setup.soc, modes: setup.modes, names: setup.names,
+  const cfg = {key: 'energy', totals: setup.total, power: {solar: setup.solar, home: setup.home, battery: setup.battery, grid: setup.grid, smartload: setup.smartload}, batteryCharging: setup.batteryCharging, gridImport: setup.gridImport, soc: setup.soc, modes: setup.modes, names: setup.names,
     c: {text: EN_C.text, muted: EN_C.muted, line: EN_C.line, on: EN_C.on, onText: EN_C.onText}};
   return {
     type: 'custom:button-card', show_name: false, show_icon: false, show_state: false, show_label: false,

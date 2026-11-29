@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.67 — Grid and smart load in the power history
+
+- **The Energy page's power chart has grid power and smart load lines.** Grid power shows above zero while importing; it's also what a generator feeds into the inverters. The smart load line is the inverters' SmartLoad output.
+  - **Smart load sensors are found on each inverter** (`*_smartload_power`), or set in DwellDeck setup as Smart load power.
+- **The battery level starts switched off in that chart,** since it has its own chart below. Tap "Battery level" in the legend to show it.
+
 ## 0.9.66 — Generator history by the minute and the half hour
 
 - **The generator load graph is drawn from the load averaged over every minute,** instead of joining raw readings.

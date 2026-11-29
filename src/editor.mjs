@@ -308,6 +308,7 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     energy.append(energyTitle, energyNote, this._energyForm = this.form([
       {name: 'solar', selector: power}, {name: 'solar_combine', selector: combine}, {name: 'home', selector: power}, {name: 'home_combine', selector: combine},
       {name: 'battery', selector: power}, {name: 'battery_combine', selector: combine}, {name: 'grid', selector: power}, {name: 'grid_combine', selector: combine},
+      {name: 'smartload', selector: power}, {name: 'smartload_combine', selector: combine},
       {name: 'battery_soc', selector: {entity: {multiple: true, filter: {domain: 'sensor', device_class: 'battery'}}}}, {name: 'battery_soc_combine', selector: combine},
       {name: 'battery_charging', selector: {select: {mode: 'dropdown', options: [{value: 'negative', label: 'Negative while charging (Deye, most hybrid inverters)'}, {value: 'positive', label: 'Positive while charging'}]}}},
       {name: 'grid_import', selector: {select: {mode: 'dropdown', options: [{value: 'positive', label: 'Positive while importing (Deye, most inverters)'}, {value: 'negative', label: 'Negative while importing'}]}}},
@@ -315,9 +316,9 @@ export class DwellDeckOriginalEditor extends HTMLElement {
       ...ENERGY_TOTALS.map(key => ({name: `today_${key}`, selector: kwh})),
       ...ENERGY_TOTALS.map(key => ({name: `total_${key}`, selector: kwh}))
     ], energyEditorValues(this.config, this._hass || {}), value => this.change({...this.config, energy: value}), {
-      solar: 'Solar power', home: 'Home power (inverter output)', battery: 'Battery power', grid: 'Grid power', battery_soc: 'Battery level (%)',
+      solar: 'Solar power', home: 'Home power (inverter output)', battery: 'Battery power', grid: 'Grid power', smartload: 'Smart load power', battery_soc: 'Battery level (%)',
       battery_charging: 'Battery power sign', grid_import: 'Grid power sign',
-      solar_combine: 'Several solar sensors', home_combine: 'Several home sensors', battery_combine: 'Several battery power sensors', grid_combine: 'Several grid sensors',
+      solar_combine: 'Several solar sensors', home_combine: 'Several home sensors', battery_combine: 'Several battery power sensors', grid_combine: 'Several grid sensors', smartload_combine: 'Several smart load sensors',
       battery_soc_combine: 'Several battery level sensors', energy_combine: 'Several energy (kWh) sensors, for Today and History',
       ...Object.fromEntries(ENERGY_TOTALS.map(key => [`today_${key}`, `Today: ${totalLabels[key]} (kWh)`])),
       ...Object.fromEntries(ENERGY_TOTALS.map(key => [`total_${key}`, `Running total: ${totalLabels[key]} (kWh, for the 30-day graphs)`]))
