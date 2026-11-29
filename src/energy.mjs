@@ -272,8 +272,48 @@ function dwellEnergyHistory(card, hass, cfg) {
         smartW: combine(cfg.power.smartload || [], 'mean', m.smartload || 'sum', 'Smart load'),
         soc: combine(cfg.soc, 'mean', m.soc, 'Battery'),
         socMin: m.soc === 'each' ? [] : combine(cfg.soc, 'min', 'average', 'Battery'), socMax: m.soc === 'each' ? [] : combine(cfg.soc, 'max', 'average', 'Battery')};
+      // Up to two days: the power chart from the recorder's own readings, averaged over every minute
+      // (each reading held until the next). Longer ranges keep the hourly or daily averages.
+      if (to - from <= 2 * 86400000 + 1000) {
+        const powerIds = [...new Set([...cfg.power.solar, ...cfg.power.home, ...cfg.power.battery, ...(cfg.power.grid || []), ...(cfg.power.smartload || []), ...cfg.soc])];
+        const res = await hass.callWS({type: 'history/history_during_period', start_time: from.toISOString(), end_time: to.toISOString(),
+          entity_ids: powerIds, minimal_response: true, no_attributes: true, significant_changes_only: false});
+        const MIN = 60000, a = Math.floor(from.getTime() / MIN) * MIN, b = Math.min(to.getTime(), Date.now());
+        const mstarts = [];
+        for (let t = a; t < b; t += MIN) mstarts.push(t);
+        const perMinute = id => {
+          const rows = (res[id] || []).map(row => ({t: (row.lu ?? row.lc ?? 0) * 1000 || Date.parse(row.last_updated || row.last_changed), v: Number(row.s ?? row.state)}));
+          let i = 0, v = null;
+          while (i < rows.length && rows[i].t <= a) { v = rows[i].v; i++; }
+          return mstarts.map(s0 => {
+            const s1 = s0 + MIN;
+            let t = s0, sum = 0, seen = 0;
+            while (i < rows.length && rows[i].t < s1) {
+              if (Number.isFinite(v)) { sum += v * (rows[i].t - t); seen += rows[i].t - t; }
+              t = rows[i].t; v = rows[i].v; i++;
+            }
+            if (Number.isFinite(v)) { sum += v * (s1 - t); seen += s1 - t; }
+            return seen ? sum / seen : null;
+          });
+        };
+        const cols = Object.fromEntries(powerIds.map(id => [id, perMinute(id)]));
+        const joined = (list, mode, label) => {
+          if (!list.length) return [];
+          if (mode === 'each' && list.length > 1) return list.map((id, k) => ({name: label + ' · ' + (cfg.names[id] || id), values: cols[id], shade: k}));
+          return [{name: label, shade: 0, values: mstarts.map((_, i) => {
+            const v = list.map(id => cols[id][i]).filter(x => x !== null);
+            return v.length ? (mode === 'average' ? v.reduce((x, y) => x + y, 0) / v.length : v.reduce((x, y) => x + y, 0)) : null;
+          })}];
+        };
+        const sign = (list, k) => list.map(item => ({...item, values: item.values.map(v => v === null ? null : v * k)}));
+        if (mstarts.length) st.data.minute = {starts: mstarts,
+          solarW: joined(cfg.power.solar, m.solar, 'Solar'), homeW: joined(cfg.power.home, m.home, 'Home'),
+          batteryW: sign(joined(cfg.power.battery, m.battery, 'Battery'), cfg.batteryCharging),
+          gridW: sign(joined(cfg.power.grid || [], m.grid, 'Grid'), cfg.gridImport || 1),
+          smartW: joined(cfg.power.smartload || [], m.smartload || 'sum', 'Smart load'), soc: joined(cfg.soc, m.soc, 'Battery')};
+      }
     } catch (e) {
-      st.data = {error: 'Could not read the history: ' + (e?.message || e?.code || 'unknown error')};
+      st.data = {...(st.data || {}), error: st.data?.starts ? '' : 'Could not read the history: ' + (e?.message || e?.code || 'unknown error')};
     }
     st.loading = false;
     draw();
@@ -344,9 +384,10 @@ function dwellEnergyHistory(card, hass, cfg) {
     return [
       {id: 'energy', kind: 'bar', unit: 'kWh', title: `Solar and home, kWh ${per}`, list: [...paint(d.solarE, '#f2c14e'), ...paint(d.homeE, '#b9a3e3')]},
       {id: 'flows', kind: 'bar', unit: 'kWh', title: `Battery and grid, kWh ${per}`, list: [...paint(d.charge, '#a8c49a'), ...paint(d.discharge, '#6f9a6a'), ...paint(d.import, '#8fb8d0'), ...paint(d.export, '#5d8aa6')]},
-      {id: 'power', kind: 'line', unit: 'W', title: `Power (W), average ${per}`, note: 'Battery: above zero charging, below zero discharging. Grid: above zero importing. Battery level (off at first) on the right scale.', list: [...paint(d.solarW, '#f2c14e'), ...paint(d.homeW, '#b9a3e3'), ...paint(d.batteryW || [], '#a8c49a'),
-        ...paint(d.gridW || [], '#8fb8d0'), ...paint(d.smartW || [], '#e39a7a'),
-        ...paint(d.soc, '#7fd1c1').map(item => ({...item, name: item.name.replace(/^Battery/, 'Battery level'), axis: 'right', unit: '%'}))]},
+      ((p, every) => ({id: 'power', kind: 'line', unit: 'W', title: `Power (W), average ${every}`, starts: p.starts, minute: !!p.minute,
+        note: 'Battery: above zero charging, below zero discharging. Grid: above zero importing. Battery level (off at first) on the right scale.', list: [...paint(p.solarW, '#f2c14e'), ...paint(p.homeW, '#b9a3e3'), ...paint(p.batteryW || [], '#a8c49a'),
+        ...paint(p.gridW || [], '#8fb8d0'), ...paint(p.smartW || [], '#e39a7a'),
+        ...paint(p.soc, '#7fd1c1').map(item => ({...item, name: item.name.replace(/^Battery/, 'Battery level'), axis: 'right', unit: '%'}))]}))(d.minute ? {...d.minute, minute: true} : d, d.minute ? 'per minute' : per),
       {id: 'soc', kind: 'line', unit: '%', title: 'Battery level, %', fixed: [0, 100],
         list: [...(d.socMax[0] ? [{name: 'Low to high', color: '#a8c49a', values: d.socMax[0].values, band: d.socMin[0].values}] : []), ...paint(d.soc, '#a8c49a')]}
     ].map(spec => ({...spec, list: spec.list.filter(item => item.values.some(v => v !== null && (spec.kind === 'line' || v)))})).filter(spec => spec.list.some(item => !item.band));
@@ -358,7 +399,8 @@ function dwellEnergyHistory(card, hass, cfg) {
     const L = 44, B = 22, T = 10;
     const R = spec.list.some(item => item.axis === 'right') ? 40 : 6;
     if (!spec.list.length) return `<svg viewBox="0 0 ${W} ${H}"><text x="${W / 2}" y="${H / 2}" text-anchor="middle">All lines are switched off. Tap a name above to show it.</text></svg>`;
-    const starts = st.data.starts, n = starts.length;
+    const starts = spec.starts || st.data.starts, n = starts.length;
+    const clock = t => new Date(t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
     // Lines on the right scale (battery level, 0–100 %) keep their own axis.
     const right = spec.list.filter(item => item.axis === 'right');
     const values = spec.list.filter(item => item.axis !== 'right').flatMap(item => [...item.values, ...(item.band || [])]).filter(v => v !== null);
@@ -372,7 +414,11 @@ function dwellEnergyHistory(card, hass, cfg) {
     const rightAxis = right.length ? [0, 50, 100].map(v => `<text x="${W - R + 6}" y="${(y2(v) + 4).toFixed(1)}" text-anchor="start">${v}%</text>`).join('') : '';
     const grid = rightAxis + ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${cfg.c.line}"${v === 0 && lo < 0 ? ' stroke-width="1.5"' : ''}/><text x="${L - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${num(v, '').trim()}</text>`).join('');
     const step = Math.max(1, Math.ceil(n / Math.max(4, Math.floor(W / 90))));
-    const xl = starts.map((t, i) => i % step ? '' : `<text x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${fmtTime(t)}</text>`).join('');
+    // Per minute: a time label every few hours, on the hour.
+    const every = spec.minute ? Math.max(1, Math.ceil(n / 60 / Math.max(4, Math.floor(W / 90)))) * 60 : 0;
+    const xl = spec.minute
+      ? starts.map((t, i) => new Date(t).getMinutes() === 0 && Math.round(t / 3600000) % (every / 60) === 0 ? `<text x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${clock(t)}</text>` : '').join('')
+      : starts.map((t, i) => i % step ? '' : `<text x="${cx(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${fmtTime(t)}</text>`).join('');
     const marks = spec.kind === 'bar'
       ? spec.list.map((item, k) => item.values.map((v, i) => {
           if (!v) return '';
@@ -383,17 +429,22 @@ function dwellEnergyHistory(card, hass, cfg) {
           const yy = yOf(item);
           const pts = (vals) => vals.map((v, i) => v === null ? null : `${cx(i).toFixed(1)},${yy(v).toFixed(1)}`);
           if (item.band) return `<polygon points="${[...pts(item.values), ...pts(item.band).reverse()].filter(Boolean).join(' ')}" fill="${item.color}" fill-opacity=".16"/>`;
-          return `<polyline points="${pts(item.values).filter(Boolean).join(' ')}" fill="none" stroke="${item.color}" stroke-opacity="${fade(item)}" stroke-width="2" stroke-linejoin="round"${item.axis === 'right' && !item.shade ? ' stroke-dasharray="1 0"' : ''}${item.shade ? ` stroke-dasharray="${item.shade === 1 ? '6 4' : '2 3'}"` : ''}/>`;
+          // Per minute over a day or less: a dot on every minute.
+          const dotted = spec.minute && n <= 1500 ? item.values.map((v, i) => v === null ? '' : `<circle cx="${cx(i).toFixed(1)}" cy="${yy(v).toFixed(1)}" r="1.1" fill="${item.color}" fill-opacity="${fade(item)}"/>`).join('') : '';
+          return `<polyline points="${pts(item.values).filter(Boolean).join(' ')}" fill="none" stroke="${item.color}" stroke-opacity="${fade(item)}" stroke-width="${spec.minute ? 1.3 : 2}" stroke-linejoin="round"${item.axis === 'right' && !item.shade ? ' stroke-dasharray="1 0"' : ''}${item.shade ? ` stroke-dasharray="${item.shade === 1 ? '6 4' : '2 3'}"` : ''}/>${dotted}`;
         }).join('');
     // Hover: a column per time with a line, dots and a box listing the values.
     const shown = spec.list.filter(item => !item.band);
+    // Hover: every point, or every few minutes when there are many (a box per point would be slow).
+    const hoverStep = Math.max(1, Math.ceil(n / 300));
     const hover = starts.map((t, i) => {
-      const rows = [fmtFull(t), ...shown.map(item => `${item.name}: ${num(item.values[i], item.unit || spec.unit)}`)];
+      if (i % hoverStep) return '';
+      const rows = [spec.minute ? new Date(t).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'}) + ', ' + clock(t) : fmtFull(t), ...shown.map(item => `${item.name}: ${num(item.values[i], item.unit || spec.unit)}`)];
       if (spec.list.some(item => item.band)) rows.push(`Low to high: ${num(spec.list.find(item => item.band).band[i], '%')} – ${num(spec.list.find(item => item.band).values[i], '%')}`);
       const bw = Math.max(...rows.map(r => r.length)) * 6.4 + 16, bh = rows.length * 15 + 10;
       const bx = cx(i) + 10 + bw > W ? cx(i) - 10 - bw : cx(i) + 10;
       const dots = spec.kind === 'line' ? shown.map(item => item.values[i] === null ? '' : `<circle cx="${cx(i).toFixed(1)}" cy="${yOf(item)(item.values[i]).toFixed(1)}" r="3.5" fill="${item.color}"/>`).join('') : '';
-      return `<g class="hv"><rect class="hit" x="${(L + i * slot).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H - T - B}"/>
+      return `<g class="hv"><rect class="hit" x="${(L + i * slot).toFixed(1)}" y="${T}" width="${(slot * hoverStep).toFixed(1)}" height="${H - T - B}"/>
         <g class="tip"><line x1="${cx(i).toFixed(1)}" x2="${cx(i).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="${cfg.c.muted}" stroke-dasharray="3 3"/>${dots}
         <rect x="${bx.toFixed(1)}" y="${T + 2}" width="${bw.toFixed(1)}" height="${bh}" rx="6" fill="#0d141c" stroke="${cfg.c.line}"/>
         ${rows.map((r, j) => `<text class="${j ? 'tv' : 'th'}" x="${(bx + 8).toFixed(1)}" y="${T + 18 + j * 15}">${esc(r)}</text>`).join('')}</g></g>`;

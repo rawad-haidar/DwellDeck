@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.68 — Power by the minute
+
+- **The Energy page's power chart is per minute for Today, Yesterday and the last 2 days.** It's built from Home Assistant's own readings, averaged over every minute, with a dot on every minute for a day or less. Hovering shows the time to the minute. Longer ranges keep the hourly or daily averages, and the energy bars stay per hour or per day.
+- **The generator graph has a dot on every minute** for a day or less.
+
 ## 0.9.67 — Grid and smart load in the power history
 
 - **The Energy page's power chart has grid power and smart load lines.** Grid power shows above zero while importing; it's also what a generator feeds into the inverters. The smart load line is the inverters' SmartLoad output.

@@ -72,7 +72,11 @@ test('history has a date dropdown and reads statistics for the picked range', as
   const calls = [];
   const day = 86400000, start = new Date(); start.setHours(0, 0, 0, 0);
   const rows = n => [...Array(n).keys()].map(i => ({start: start.getTime() - (n - 1 - i) * day, change: 10 + i, mean: 500 + i, min: 40, max: 90}));
-  const fakeHass = {callWS: async msg => { calls.push(msg); return Object.fromEntries(msg.statistic_ids.map(id => [id, rows(msg.period === 'day' ? 7 : 3)])); }};
+  // The recorder's own readings for the per-minute power chart: 500 W, then 800 W from 06:30.
+  const readings = id => [{s: '500', lu: (start.getTime() - day) / 1000}, {s: id.includes('battery') && !id.includes('power') ? '70' : '800', lu: (start.getTime() - day / 2 - day / 48) / 1000}];
+  const fakeHass = {callWS: async msg => { calls.push(msg);
+    if (msg.type === 'history/history_during_period') return Object.fromEntries(msg.entity_ids.map(id => [id, readings(id)]));
+    return Object.fromEntries(msg.statistic_ids.map(id => [id, rows(msg.period === 'day' ? 7 : 3)])); }};
   globalThis.window = {}; globalThis.localStorage = undefined;
   const shadow = {querySelector: () => null};
   const html = Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass);
@@ -90,7 +94,18 @@ test('history has a date dropdown and reads statistics for the picked range', as
   // Picking "Yesterday" reads hours.
   window.__dwellHist.energy.range = 'yesterday'; window.__dwellHist.energy.asked = '';
   await window.__dwellHistLoad.energy();
-  assert.equal(calls.at(-1).period, 'hour');
+  assert.equal(calls.filter(c => c.type === 'recorder/statistics_during_period').at(-1).period, 'hour');
+  // And the power chart per minute, from the recorder's readings.
+  const history = calls.at(-1);
+  assert.equal(history.type, 'history/history_during_period');
+  assert(history.entity_ids.includes('sensor.electric_room_inverter_master_pv_power'));
+  const minute = Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass);
+  const power = minute.slice(minute.indexOf('Power (W), average per minute')).split('Battery level, %')[0];
+  assert(power.length > 100, 'the power chart is per minute');
+  const line = power.match(/<polyline points="([^"]+)"/)[1].split(' ');
+  assert.equal(line.length, 24 * 60, 'a point for every minute of yesterday');
+  assert((power.match(/<circle[^>]*r="1.1"/g) || []).length >= 24 * 60, 'a dot on every minute');
+  assert(minute.includes('Solar and home, kWh per hour'), 'the energy bars stay per hour');
   assert(card.styles.custom_fields.history.some(r => r['pointer-events'] === 'auto'));
   } finally { restore(); }
 });

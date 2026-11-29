@@ -219,6 +219,7 @@ test('history: the load line is per minute, a grid line every 30 minutes, and ea
   const html = dwellGensetHistory(null, {}, {rpm: 'sensor.gen_engine_speed', power: 'sensor.electric_generator_power', coolant: 'sensor.gen_coolant_temp', c: {text: '#fff', muted: '#999', line: '#333', on: '#440', onText: '#fc0'}});
   const path = html.match(/<path d="([^"]+)"/)[1];
   assert.equal(path.split(/[ML]/).filter(Boolean).length, 6 * 60, 'one point per minute');
+  assert.equal((html.match(/<circle[^>]*r="1.6"/g) || []).length, 6 * 60, 'a dot on every minute');
   assert.equal((html.match(/<line x1="[\d.]+" y1="12"/g) || []).length, 11, 'a grid line every 30 minutes (00:30 … 05:30)');
   assert.match(html, /Every 30 minutes/);
   assert.match(html, /Starts<\/div><div class="sv">1</, 'one run');
