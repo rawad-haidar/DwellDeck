@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.66 — Generator history by the minute and the half hour
+
+- **The generator load graph is drawn from the load averaged over every minute,** instead of joining raw readings.
+- **The graph has a line every 30 minutes, labelled every 2 hours.** Ranges longer than a day and a half get a line every 6 hours, labelled by day.
+- **Each run in the history can open "Every 30 minutes":** one line per half hour on the clock, with the average load, the energy and the hottest coolant. It stays open while the card updates.
+
 ## 0.9.65 — DSE flags aren't readings
 
 - **The generator card no longer shows DSE flag codes as readings.** A DSE controller sends 32760–32767 instead of a value: 32765 when the coolant is colder than its sender can measure, 32764 for a sensor fault, 32767 for a sensor that isn't fitted.

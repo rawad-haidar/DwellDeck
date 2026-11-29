@@ -215,6 +215,24 @@ export function dwellGensetHistory(card, hass, cfg) {
     const first = own.find(row => Number.isFinite(row.v))?.t ?? Infinity;
     return cfg.powerBackup ? (d.rows[cfg.powerBackup] || []).filter(row => row.t < first).concat(own.filter(row => row.t >= first)) : own;
   };
+  // Average load in equal slots from a to b (each reading held until the next): one pass over the series.
+  const slots = (series, a, b, size) => {
+    const out = [];
+    let i = 0, v = null;
+    while (i < series.length && series[i].t <= a) { v = series[i].v; i++; }
+    for (let s0 = a; s0 < b; s0 += size) {
+      const s1 = Math.min(b, s0 + size);
+      let t = s0, wh = 0, hot = null;
+      while (i < series.length && series[i].t < s1) {
+        if (Number.isFinite(v)) wh += Math.max(0, v) * (series[i].t - t) / 3600000;
+        t = series[i].t; v = series[i].v; i++;
+      }
+      if (Number.isFinite(v)) wh += Math.max(0, v) * (s1 - t) / 3600000;
+      out.push({t: s0, end: s1, wh, avg: s1 > s0 ? wh / ((s1 - s0) / 3600000) : 0});
+    }
+    return out;
+  };
+  const MIN = 60000, HALF = 30 * MIN;
   const analyse = d => {
     // Only the controller's own reading marks a run: the inverter side also shows mains power.
     const own = d.rows[cfg.power] || [];
@@ -250,6 +268,15 @@ export function dwellGensetHistory(card, hass, cfg) {
       peak = Math.max(peak, at(power, run.start) || 0);
       const coolant = (d.rows[cfg.coolant] || []).filter(r => r.t >= run.start && r.t <= run.end).map(r => r.v).filter(Number.isFinite);
       Object.assign(run, {kwh: wh / 1000, peak, avg: (run.end - run.start) ? wh / ((run.end - run.start) / 3600000) : 0, hot: coolant.length ? Math.max(...coolant) : null});
+      // Every half hour of the run, on the clock (13:00, 13:30 …): average load, energy, hottest coolant.
+      const cool = (d.rows[cfg.coolant] || []).filter(r => Number.isFinite(r.v));
+      run.halves = [];
+      for (let h0 = Math.floor(run.start / HALF) * HALF; h0 < run.end; h0 += HALF) {
+        const a = Math.max(run.start, h0), b = Math.min(run.end, h0 + HALF);
+        const [slot] = slots(power, a, b, b - a);
+        const c = cool.filter(r => r.t >= a && r.t <= b).map(r => r.v);
+        run.halves.push({from: a, to: b, kwh: (slot?.wh || 0) / 1000, avg: slot?.avg || 0, hot: c.length ? Math.max(...c) : null});
+      }
     }
     return runs;
   };
@@ -261,18 +288,27 @@ export function dwellGensetHistory(card, hass, cfg) {
     const W = 1100, H = 170, L = 58, R = 12, T = 12, B = 28;
     const x = t => L + (t - d.from) / Math.max(1, d.to - d.from) * (W - L - R);
     const power = powerOf(d).filter(r => Number.isFinite(r.v));
-    const top = Math.max(1000, ...power.map(r => r.v)) * 1.1;
+    // The load averaged over every minute.
+    const end = Math.min(d.to, Date.now());
+    const minutes = power.length ? slots(power, Math.floor(d.from / MIN) * MIN, end, MIN) : [];
+    const top = Math.max(1000, ...minutes.map(m => m.avg)) * 1.1;
     const y = v => T + (1 - v / top) * (H - T - B);
-    let path = '';
-    let prev = null;
-    for (const r of power) { const px = x(r.t).toFixed(1); path += prev === null ? `M${px},${y(r.v).toFixed(1)}` : ` L${px},${y(prev).toFixed(1)} L${px},${y(r.v).toFixed(1)}`; prev = r.v; }
-    if (prev !== null) path += ` L${x(d.to).toFixed(1)},${y(prev).toFixed(1)}`;
+    const path = minutes.map((m, i) => `${i ? 'L' : 'M'}${x(Math.max(d.from, m.t + MIN / 2)).toFixed(1)},${y(m.avg).toFixed(1)}`).join(' ');
     const shade = runs.map(run => `<rect x="${x(run.start).toFixed(1)}" y="${T}" width="${Math.max(2, x(run.end) - x(run.start)).toFixed(1)}" height="${H - T - B}" fill="${cfg.c.on}" opacity=".55"/>`).join('');
     const ticks = [0, .5, 1].map(f => `<text x="${L - 6}" y="${(y(top / 1.1 * f) + 4).toFixed(1)}" text-anchor="end">${kw(top / 1.1 * f)}</text>`).join('');
+    // A line every 30 minutes (every 6 hours past a day and a half), labelled every 2 hours (every day).
     const days = (d.to - d.from) > 36 * 3600000;
-    const marks = [0, .25, .5, .75, 1].map(f => { const t = d.from + f * (d.to - d.from); return `<text x="${x(t).toFixed(1)}" y="${H - 6}" text-anchor="middle">${days ? date(t) : time(t)}</text>`; }).join('');
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Generator load over time">${shade}<line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${cfg.c.line}"/>
-      ${path ? `<path d="${path}" fill="none" stroke="${cfg.c.onText}" stroke-width="2"/>` : ''}${ticks}${marks}</svg>`;
+    const step = days ? 6 * 3600000 : HALF, label = days ? 24 * 3600000 : 2 * 3600000;
+    const zone = new Date(d.from).getTimezoneOffset() * MIN;
+    let grid = '', marks = '';
+    for (let t = Math.ceil((d.from - zone) / step) * step + zone; t <= d.to; t += step) {
+      if (t <= d.from || t >= d.to) continue;
+      const major = ((t - zone) % label) === 0, px = x(t).toFixed(1);
+      grid += `<line x1="${px}" y1="${T}" x2="${px}" y2="${H - B}" stroke="${cfg.c.line}" stroke-width="${major ? 1.2 : .7}" opacity="${major ? 1 : .55}"/>`;
+      if (major && x(t) > L + 20 && x(t) < W - R - 20) marks += `<text x="${px}" y="${H - 6}" text-anchor="middle">${days ? date(t) : time(t)}</text>`;
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Generator load over time, every minute">${shade}${grid}<line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}" stroke="${cfg.c.line}"/>
+      ${path ? `<path d="${path}" fill="none" stroke="${cfg.c.onText}" stroke-width="1.6" stroke-linejoin="round"/>` : ''}${ticks}${marks}</svg>`;
   };
   const render = () => {
     const d = st.data;
@@ -283,7 +319,8 @@ export function dwellGensetHistory(card, hass, cfg) {
     const total = runs.reduce((s, r) => s + (r.end - r.start), 0), kwh = runs.reduce((s, r) => s + r.kwh, 0);
     const stat = (label, value) => `<div class="st"><div class="sl">${label}</div><div class="sv">${value}</div></div>`;
     const rows = runs.slice().reverse().map(run => `<div class="run"><div class="rt"><b>${date(run.start)}</b> · ${time(run.start)} → ${run.running ? '<span class="now">running</span>' : time(run.end)}</div>
-      <div class="rm"><span>${long(run.end - run.start)}</span><span>${run.kwh.toFixed(1)} kWh</span><span>avg ${kw(run.avg)}</span><span>peak ${kw(run.peak)}</span>${run.hot !== null ? `<span>max ${Math.round(run.hot)} °C</span>` : ''}</div></div>`).join('');
+      <div class="rm"><span>${long(run.end - run.start)}</span><span>${run.kwh.toFixed(1)} kWh</span><span>avg ${kw(run.avg)}</span><span>peak ${kw(run.peak)}</span>${run.hot !== null ? `<span>max ${Math.round(run.hot)} °C</span>` : ''}</div>
+      ${run.halves.length > 1 ? `<details class="hv" data-run="${run.start}"${st.open?.[run.start] ? ' open' : ''}><summary>Every 30 minutes</summary>${run.halves.map(h => `<div class="hr"><span>${time(h.from)} → ${time(h.to)}</span><span>avg ${kw(h.avg)}</span><span>${h.kwh.toFixed(1)} kWh</span>${h.hot !== null ? `<span>${Math.round(h.hot)} °C</span>` : '<span></span>'}</div>`).join('')}</details>` : ''}</div>`).join('');
     return `<div class="gnh">${pick}
       <div class="sts">${stat('Running time', total ? long(total) : '0 min')}${stat('Energy', kwh.toFixed(1) + ' kWh')}${stat('Starts', runs.length)}</div>
       <div class="blk">${chart(d, runs)}</div>
@@ -293,6 +330,12 @@ export function dwellGensetHistory(card, hass, cfg) {
     const root = card?.shadowRoot;
     if (!root || root.__dwellGen) return;
     root.__dwellGen = true;
+    // Keep a run's half-hour list open across redraws.
+    root.addEventListener('toggle', event => {
+      const el = event.target;
+      if (!el?.classList?.contains('hv')) return;
+      st.open = {...(st.open || {}), [el.dataset.run]: el.open};
+    }, true);
     root.addEventListener('change', event => {
       if (!event.target?.classList?.contains('rg')) return;
       st.range = event.target.value;
@@ -307,6 +350,8 @@ export function dwellGensetHistory(card, hass, cfg) {
     .sts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
     .st{padding:8px 12px;border-radius:12px;border:1px solid ${cfg.c.line};background:rgba(0,0,0,.16)}
     .sl{font-size:11.5px;color:${cfg.c.muted}}.sv{margin-top:2px;font-size:16px;font-weight:800}
+    .hv{margin-top:6px;font-size:12.5px;color:${cfg.c.muted}}.hv summary{cursor:pointer;color:${cfg.c.text};font-weight:600}
+    .hr{display:grid;grid-template-columns:minmax(110px,1.4fr) repeat(3,minmax(0,1fr));gap:8px;padding:4px 0;border-top:1px solid ${cfg.c.line};font-variant-numeric:tabular-nums}
     .blk svg{display:block;width:100%;height:auto;max-height:190px}.blk text{font-size:14px;fill:${cfg.c.muted};font-family:inherit}
     .runs{display:grid;gap:6px;max-height:210px;overflow:auto}
     .run{padding:7px 10px;border-radius:10px;border:1px solid ${cfg.c.line}}
