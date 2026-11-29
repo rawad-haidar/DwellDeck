@@ -189,3 +189,40 @@ test("the controller's own power wins; the inverter reading fills the history be
   assert.match(html, /Energy<\/div><div class="sv">6\.0 kWh/, '2 kWh from the inverter side before, 4 kWh from the controller after');
   delete globalThis.window;
 });
+
+test('DSE flags (32760-32767) are not shown as readings: a cold coolant says Cold', async () => {
+  const {DSE_ENGINE_STATES, DSE_STATUS_CODES} = await import('../src/genset.mjs');
+  const cfg = {...gensetSetup({}, {states}), modes: DSE_MODES, engineStates: DSE_ENGINE_STATES, dseCodes: DSE_STATUS_CODES, c: {text: '#fff', muted: '#999', line: '#333', on: '#440', onBg: '#221', onText: '#fc0'}};
+  const at = over => dwellGenset({...states, ...over}, cfg);
+  let html = at({'sensor.gen_coolant_temp': st(32765)});
+  assert(!html.includes('32765') && html.includes('Cold'), 'below the sender range: Cold');
+  html = at({'sensor.gen_coolant_temp': st(32764)});
+  assert(!html.includes('32764') && html.includes('Sensor fault'));
+  html = at({'sensor.gen_coolant_temp': st(32767)});
+  assert(!html.includes('Coolant'), 'not fitted: no tile');
+  // Opened mid-run with the coolant below the sender range: warming up.
+  globalThis.window = {__dwellGenStage: {seen: false}};
+  html = at({'sensor.gen_engine_speed': st(1500), 'sensor.gen_frequency': st(50.2), 'sensor.gen_l1_n_voltage': st(229), 'sensor.gen_coolant_temp': st(32765)});
+  assert(html.includes('Warming up'));
+  delete globalThis.window;
+});
+
+test('history: the load line is per minute, a grid line every 30 minutes, and each run lists its half hours', async () => {
+  const {dwellGensetHistory} = await import('../src/genset.mjs');
+  const m = 60000, from = Date.UTC(2026, 10, 27, 0) + new Date(Date.UTC(2026, 10, 27)).getTimezoneOffset() * m, to = from + 6 * 60 * m;
+  globalThis.window = {__dwellGenHist: {g: {range: 'today', loading: false, asked: 'done', data: {from, to, error: '', rows: {
+    // A 1-minute gap at 02:40 (a Modbus reload) doesn't split the run.
+    'sensor.gen_engine_speed': [{t: from, v: 0}, {t: from + 120 * m, v: 1500}, {t: from + 160 * m, v: NaN}, {t: from + 161 * m, v: 1500}, {t: from + 195 * m, v: 0}],
+    'sensor.electric_generator_power': [{t: from, v: 0}, {t: from + 120 * m, v: 2000}, {t: from + 150 * m, v: 4000}, {t: from + 160 * m, v: NaN}, {t: from + 161 * m, v: 4000}, {t: from + 195 * m, v: 0}],
+    'sensor.gen_coolant_temp': [{t: from + 130 * m, v: 60}, {t: from + 170 * m, v: 82}]
+  }}}}};
+  const html = dwellGensetHistory(null, {}, {rpm: 'sensor.gen_engine_speed', power: 'sensor.electric_generator_power', coolant: 'sensor.gen_coolant_temp', c: {text: '#fff', muted: '#999', line: '#333', on: '#440', onText: '#fc0'}});
+  const path = html.match(/<path d="([^"]+)"/)[1];
+  assert.equal(path.split(/[ML]/).filter(Boolean).length, 6 * 60, 'one point per minute');
+  assert.equal((html.match(/<line x1="[\d.]+" y1="12"/g) || []).length, 11, 'a grid line every 30 minutes (00:30 … 05:30)');
+  assert.match(html, /Every 30 minutes/);
+  assert.match(html, /Starts<\/div><div class="sv">1</, 'one run');
+  const halves = [...html.matchAll(/<div class="hr"><span>[^<]+<\/span><span>avg ([^<]+)<\/span><span>([^<]+) kWh<\/span><span>([^<]*)<\/span>/g)].map(x => x.slice(1));
+  assert.deepEqual(halves, [['2.0 kW', '1.0', '60 °C'], ['3.9 kW', '1.9', '82 °C'], ['4.0 kW', '1.0', '82 °C']], '02:00, 02:30, 03:00–03:15 (coolant held from 02:50)');
+  delete globalThis.window;
+});
