@@ -927,3 +927,19 @@ test('a TV\'s volume is the TV\'s own: not its DLNA renderer\'s; a TV that only 
  assert(!html.includes('type="range"')&&html.includes('aria-label="Volume up" data-entity="media_player.saloon_saloon_tv"'));
  delete globalThis.window;delete globalThis.document;
 });
+test('Climate page: floor average temperatures, lowest floor first',async()=>{
+ const {designClimate,floorAverages}=await import('../src/climate.mjs');
+ const t=(id,name,v)=>[id,{entity_id:id,state:String(v),attributes:{friendly_name:name,device_class:'temperature',unit_of_measurement:'°C'}}];
+ const states=Object.fromEntries([t('sensor.2nd_floor_average_temperature','2nd floor average temperature',14.1),t('sensor.ground_floor_average_temperature','Ground floor average temperature',20.2),
+  t('sensor.1st_floor_average_temperature','1st floor average temperature',16.7),t('sensor.kitchen_temperature','Kitchen temperature',19)]);
+ assert.deepEqual(floorAverages({}, {states}),['sensor.ground_floor_average_temperature','sensor.1st_floor_average_temperature','sensor.2nd_floor_average_temperature']);
+ assert.deepEqual(floorAverages({climate_averages:['sensor.kitchen_temperature']}, {states}),['sensor.kitchen_temperature'],'listed by hand');
+ const output={views:[{path:'climate',sections:[{type:'grid',cards:[{type:'thermostat',entity:'climate.x'}]}]}]};
+ const view=designClimate(output,{hass:{states},config:{}}).views[0];
+ const sec=view.sections.find(s=>s.cards[0].heading==='Floor temperatures');
+ assert(sec,'a Floor temperatures section');
+ assert.deepEqual(sec.cards.slice(1).map(c=>c.name),['Ground floor average','1st floor average','2nd floor average']);
+ const order=view.sections.map(s=>s.cards[0].heading);
+ assert(order.indexOf('Floor temperatures')<order.indexOf('Thermostats'),'just above the thermostats');
+ assert(!designClimate({views:[{path:'climate',sections:[{type:'grid',cards:[{type:'thermostat',entity:'climate.x'}]}]}]},{hass:{states:{}},config:{}}).views[0].sections.some(s=>s.cards[0].heading==='Floor temperatures'),'none found: no section');
+});

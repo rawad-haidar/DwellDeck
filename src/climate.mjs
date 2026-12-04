@@ -308,7 +308,24 @@ function climateHistoryCard(cfg) {
   };
 }
 
-export function designClimate(output, {hass = {}} = {}) {
+// Floor average temperatures: sensors named like "Ground floor average temperature" (or listed under
+// `climate_averages:`), lowest floor first.
+export function floorAverages(config = {}, hass = {}) {
+  const states = hass.states || {};
+  const chosen = Array.isArray(config.climate_averages) ? config.climate_averages.filter(id => states[id]) : null;
+  const found = chosen || Object.keys(states).filter(id => /^sensor\..*(floor.*average|average.*floor).*temperature/.test(id)
+    && states[id].attributes?.device_class === 'temperature');
+  const level = id => {
+    const text = `${id} ${states[id]?.attributes?.friendly_name || ''}`.toLowerCase();
+    if (/basement|underground/.test(text)) return -1;
+    if (/ground/.test(text)) return 0;
+    const m = text.match(/(\d+)\s*(?:st|nd|rd|th)?[\s_]*floor/);
+    return m ? Number(m[1]) : 50;
+  };
+  return [...found].sort((a, b) => level(a) - level(b) || a.localeCompare(b));
+}
+
+export function designClimate(output, {hass = {}, config = {}} = {}) {
   const view = output.views.find(item => item.path === 'climate');
   if (!view?.sections?.length) return output;
   const cards = view.sections.flatMap(section => section.cards || []);
@@ -348,12 +365,17 @@ export function designClimate(output, {hass = {}} = {}) {
   const historyCard = (climates.length || heating.length) ? climateHistoryCard({climates, heating: heating.map(card => card.entity).filter(bound), names,
     c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, onText: CL_C.onText}}) : history[0];
   const section = (items, span) => ({type: 'grid', ...(span ? {column_span: span} : {}), cards: items.filter(Boolean)});
+  // Each floor's average temperature: three across on a wide screen, one per row on a phone.
+  const averages = floorAverages(config, hass).map(id => ({type: 'tile', entity: id, icon: 'mdi:home-thermometer-outline',
+    name: (hass.states[id]?.attributes?.friendly_name || id).replace(/\s*average temperature$/i, '').replace(/^./, ch => ch.toUpperCase()) + ' average',
+    grid_options: {columns: 4, rows: 1}}));
   view.sections = [
     section([clHeading('Climate now', 'mdi:home-thermometer'), status], 2),
     section([clHeading('Heating', 'mdi:water-boiler'), ...heating]),
     // AC scenes right above the air conditioners they start, in one row.
     section([clHeading('AC scenes', 'mdi:play-box-outline'), ...scenes], 3),
     section([clHeading('Air conditioners', 'mdi:air-conditioner'), ...acTiles], 3),
+    section([clHeading('Floor temperatures', 'mdi:home-thermometer-outline'), ...averages], 3),
     section([clHeading('Thermostats', 'mdi:thermostat'), ...thermostats], 3),
     // Full width: room temperatures, and under them what each device was doing, one row each.
     section([clHeading('History', 'mdi:chart-timeline-variant'), historyCard, ...rest], 3)
