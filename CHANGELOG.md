@@ -6,7 +6,7 @@
   - **The floor's average** in large type, with the panel's own reading below it.
   - **Heat/Off.**
   - **The setpoint with − and +.**
-- **How a thermostat is matched to its floor:** by the floor its room is on in Home Assistant, or by hand with `floor_thermostats: {climate.x: sensor.y}`. Air conditioners keep their normal cards.
+- **How a thermostat is matched to its floor:** by the floor its room is on in Home Assistant, or by hand with `floor_thermostats: {climate.x: sensor.y}`. Air conditioners keep their normal cards; they're recognised by name ("Air conditioner", "AC").
 
 ## 0.9.73-beta.2 — Floor temperatures on the Climate page (beta)
 

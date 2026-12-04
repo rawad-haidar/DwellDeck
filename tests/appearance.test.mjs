@@ -953,8 +953,8 @@ test('heating thermostats show their floor average: matched by floor, ACs left a
  const {useFloorThermostats,floorThermostatMap}=await import('../src/climate.mjs');
  const st=(id,state,attributes)=>[id,{entity_id:id,state,attributes}];
  const states=Object.fromEntries([
-  st('climate.rest_area_living_nature','heat',{friendly_name:'Living Nature',hvac_modes:['off','heat'],current_temperature:17,temperature:19,target_temp_step:1,min_temp:5,max_temp:35}),
-  st('climate.marys_air_conditioner','off',{friendly_name:"Mary's AC",hvac_modes:['off','cool','heat','dry','fan_only'],current_temperature:24}),
+  st('climate.rest_area_living_nature','heat',{friendly_name:'Living Nature',hvac_modes:['off','auto','fan_only','cool','heat'],current_temperature:17,temperature:19,target_temp_step:1,min_temp:5,max_temp:35}),
+  st('climate.marys_air_conditioner','off',{friendly_name:"Mary's Air Conditioner",hvac_modes:['off','cool','heat','dry','fan_only'],current_temperature:24}),
   st('sensor.1st_floor_average_temperature','24.5',{friendly_name:'1st floor average temperature',device_class:'temperature'}),
   st('sensor.ground_floor_average_temperature','20.2',{friendly_name:'Ground floor average temperature',device_class:'temperature'})]);
  const hass={states,entities:{'climate.rest_area_living_nature':{area_id:'rest_area'},'climate.marys_air_conditioner':{area_id:'marys'}},

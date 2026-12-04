@@ -3665,7 +3665,7 @@ function dwellFloorThermostat(states, cfg) {
     </div></div>`;
 }
 
-// Heating thermostats (no cooling mode) on a floor with an average temperature sensor: which average
+// Heating thermostats (not air conditioners) on a floor with an average temperature sensor: which average
 // each one shows. Matched by floor (the thermostat's area), or set by hand as `floor_thermostats:`.
 function floorThermostatMap(config = {}, hass = {}) {
   const states = hass.states || {};
@@ -3682,8 +3682,11 @@ function floorThermostatMap(config = {}, hass = {}) {
   for (const [id, s] of Object.entries(states)) {
     if (!id.startsWith('climate.')) continue;
     if (byHand[id]) { if (states[byHand[id]]) map[id] = byHand[id]; continue; }
+    // Air conditioners keep their own reading: told apart by name, since some heating panels also
+    // list cooling modes.
     const modes = s.attributes?.hvac_modes || [];
-    if (!modes.includes('heat') || modes.some(m => ['cool', 'heat_cool', 'dry', 'fan_only'].includes(m))) continue;
+    const named = `${id} ${s.attributes?.friendly_name || ''}`;
+    if (!modes.includes('heat') || /air[\s_-]*condition|\bac\b|_ac\b|\bsplit\b|\bhvac\b/i.test(named)) continue;
     const entry = hass.entities?.[id];
     const area = entry?.area_id || hass.devices?.[entry?.device_id]?.area_id;
     const floorId = hass.areas?.[area]?.floor_id;
