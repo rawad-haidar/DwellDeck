@@ -162,7 +162,7 @@ function buildOriginal(template, slots, roomTemplates, config, hass) {
   designHome(output, {prefix, hass, config});
   designSecurity(output, {prefix});
   designEnergy(output, {config, hass});
-  designClimate(output, {hass});
+  designClimate(output, {hass, config});
   designMusic(output, config);
   designMediaHistory(output, {hass});
   // Rows in entity lists (history graphs, mini graphs, entities cards) are not cards:

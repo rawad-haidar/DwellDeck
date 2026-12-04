@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.73-beta.2 — Floor temperatures on the Climate page (beta)
+
+- **The Climate page shows each floor's average temperature** in a "Floor temperatures" section above the thermostats, lowest floor first. DwellDeck finds temperature sensors named like "Ground floor average temperature" or "1st floor average temperature", or lists the ones set as `climate_averages:` in the dashboard settings.
+- **The Climate now card shows each floor's average too,** under the inside and outside temperatures. Tap one to see its history.
+
 ## 0.9.73-beta.1 — Generator at the bottom of the Energy page (beta)
 
 - **The generator is now the last section on the Energy page,** after the History charts. The order is Power flow, Today, History, then Generator (its live state, controls and run history).
