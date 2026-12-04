@@ -3293,6 +3293,10 @@ function dwellClimateStatus(states, cfg) {
     .big{font-size:44px;line-height:1;font-weight:600;letter-spacing:-1px;color:${cfg.c.text};font-variant-numeric:tabular-nums}
     .lbl{font-size:14px;color:${cfg.c.muted};margin-bottom:6px}
     .out{font-size:14px;color:${cfg.c.muted};margin-top:6px}
+    .fl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+    .flc{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:6px;padding:5px 10px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line};font-size:13px;color:${cfg.c.muted}}
+    .flc b{font-size:15px;font-weight:600;color:${cfg.c.text};font-variant-numeric:tabular-nums}
+    .flc:focus-visible{outline:2px solid ${cfg.c.onText};outline-offset:2px}
     .sum{display:flex;flex-wrap:wrap;gap:8px}
     .pill{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:999px;font-size:14px;color:${cfg.c.muted};background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line}}
     .pill.on{color:${cfg.c.onText};border-color:${cfg.c.on};background:rgba(213,167,76,.12)}
@@ -3310,7 +3314,11 @@ function dwellClimateStatus(states, cfg) {
     .row:focus-visible,.alloff:focus-visible{outline:2px solid ${cfg.c.onText};outline-offset:2px}
   </style><div class="cs">
     <div class="top"><div><div class="lbl">Inside, average of ${temps.length} rooms</div><div class="big">${inside === null ? '—' : inside.toFixed(1) + '°'}</div>
-      ${Number.isFinite(outside) ? `<div class="out">Outside ${Math.round(outside)}°</div>` : ''}</div>
+      ${Number.isFinite(outside) ? `<div class="out">Outside ${Math.round(outside)}°</div>` : ''}
+      ${(cfg.floors || []).length ? `<div class="fl">${cfg.floors.map(f => {
+        const v = Number(states[f.id]?.state);
+        return `<button class="flc" data-entity="${f.id}" aria-label="${esc(f.name)} ${Number.isFinite(v) ? v.toFixed(1) + '°' : 'no reading'}" onclick="event.stopPropagation();window.__dwellClimate.info(this)">${esc(f.name)} <b>${Number.isFinite(v) ? v.toFixed(1) + '°' : '—'}</b></button>`;
+      }).join('')}</div>` : ''}</div>
       <div class="sum"><span class="pill${on.length ? ' on' : ''}"><ha-icon icon="mdi:air-conditioner"></ha-icon>${on.length ? on.length + ' of ' + cfg.climates.length + ' on' : 'All off'}</span>
         ${cfg.heating.length ? `<span class="pill${heatOn.length ? ' on' : ''}"><ha-icon icon="mdi:fire"></ha-icon>${heatOn.length ? 'Heating on' : 'Heating off'}</span>` : ''}
         ${anything ? `<button class="alloff" data-label="${label}" data-ids='${JSON.stringify(ids)}' onclick="event.stopPropagation();window.__dwellClimate.off(this)">${label}</button>` : ''}</div></div>
@@ -3323,7 +3331,7 @@ function climateStatusCard(cfg) {
   return {
     type: 'custom:button-card', show_name: false, show_icon: false, show_state: false, show_label: false,
     tap_action: {action: 'none'}, hold_action: {action: 'none'}, variables: {dwell_static: true},
-    triggers_update: [...cfg.climates, ...cfg.heating, ...(cfg.weather ? [cfg.weather] : [])],
+    triggers_update: [...cfg.climates, ...cfg.heating, ...(cfg.weather ? [cfg.weather] : []), ...(cfg.floors || []).map(f => f.id)],
     custom_fields: {status: touchSafe(`(${dwellClimateStatus.toString()})(states, ${JSON.stringify(cfg)})`)},
     styles: {
       card: [{padding: '20px 22px'}, {height: `${CLIMATE_TOP}px`}, {'box-sizing': 'border-box'}, {overflow: 'hidden'}, {'border-radius': '20px'},
@@ -3564,7 +3572,10 @@ function designClimate(output, {hass = {}, config = {}} = {}) {
   const bound = id => typeof id === 'string' && !id.includes('.dwelldeck_slot_');
   const weather = output.views.flatMap(item => item.sections || []).flatMap(section => section.cards || []).map(card => card.entity).find(id => bound(id) && id.startsWith('weather.'));
   const climates = [...new Set([...acTiles, ...thermostats].map(card => card.entity).filter(bound))];
-  const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null,
+  // Each floor's average, by name: in the Climate now card and as tiles above the thermostats.
+  const floorName = id => (hass.states?.[id]?.attributes?.friendly_name || id).replace(/\s*average temperature$/i, '').replace(/^./, ch => ch.toUpperCase());
+  const floors = floorAverages(config, hass).map(id => ({id, name: floorName(id)}));
+  const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null, floors,
     listHeight: CLIMATE_TOP - 150, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText, alert: CL_C.alert}});
   // Heating tiles fill the column beside the status card, one height each.
   // More than three: two across, so each stays a comfortable size.
@@ -3589,8 +3600,7 @@ function designClimate(output, {hass = {}, config = {}} = {}) {
     c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, onText: CL_C.onText}}) : history[0];
   const section = (items, span) => ({type: 'grid', ...(span ? {column_span: span} : {}), cards: items.filter(Boolean)});
   // Each floor's average temperature: three across on a wide screen, one per row on a phone.
-  const averages = floorAverages(config, hass).map(id => ({type: 'tile', entity: id, icon: 'mdi:home-thermometer-outline',
-    name: (hass.states[id]?.attributes?.friendly_name || id).replace(/\s*average temperature$/i, '').replace(/^./, ch => ch.toUpperCase()) + ' average',
+  const averages = floors.map(({id, name}) => ({type: 'tile', entity: id, icon: 'mdi:home-thermometer-outline', name: name + ' average',
     grid_options: {columns: 4, rows: 1}}));
   view.sections = [
     section([clHeading('Climate now', 'mdi:home-thermometer'), status], 2),

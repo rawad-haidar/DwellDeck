@@ -941,5 +941,11 @@ test('Climate page: floor average temperatures, lowest floor first',async()=>{
  assert.deepEqual(sec.cards.slice(1).map(c=>c.name),['Ground floor average','1st floor average','2nd floor average']);
  const order=view.sections.map(s=>s.cards[0].heading);
  assert(order.indexOf('Floor temperatures')<order.indexOf('Thermostats'),'just above the thermostats');
+ const status=view.sections.find(s=>s.cards[0].heading==='Climate now').cards[1];
+ assert(status.triggers_update.includes('sensor.1st_floor_average_temperature'));
+ globalThis.window={};
+ const html=Function('states',status.custom_fields.status.trim().slice(3,-3))(states);
+ assert(/Ground floor <b>20\.2°<\/b>.*1st floor <b>16\.7°<\/b>.*2nd floor <b>14\.1°<\/b>/s.test(html),'each floor in the Climate now card');
+ delete globalThis.window;
  assert(!designClimate({views:[{path:'climate',sections:[{type:'grid',cards:[{type:'thermostat',entity:'climate.x'}]}]}]},{hass:{states:{}},config:{}}).views[0].sections.some(s=>s.cards[0].heading==='Floor temperatures'),'none found: no section');
 });
