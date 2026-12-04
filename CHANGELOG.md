@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.73-beta.3 — Thermostats show their floor's average (beta)
+
+- **A heating thermostat on a floor with an average temperature sensor shows the floor's average instead of its own reading.** This applies on the Climate page, in room popups and in the Climate now list. The card shows:
+  - **The floor's average** in large type, with the panel's own reading below it.
+  - **Heat/Off.**
+  - **The setpoint with − and +.**
+- **How a thermostat is matched to its floor:** by the floor its room is on in Home Assistant, or by hand with `floor_thermostats: {climate.x: sensor.y}`. Air conditioners keep their normal cards; they're recognised by name ("Air conditioner", "AC").
+
 ## 0.9.73-beta.2 — Floor temperatures on the Climate page (beta)
 
 - **The Climate page shows each floor's average temperature** in a "Floor temperatures" section above the thermostats, lowest floor first. DwellDeck finds temperature sensors named like "Ground floor average temperature" or "1st floor average temperature", or lists the ones set as `climate_averages:` in the dashboard settings.

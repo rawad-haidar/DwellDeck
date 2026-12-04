@@ -949,3 +949,26 @@ test('Climate page: floor average temperatures, lowest floor first',async()=>{
  delete globalThis.window;
  assert(!designClimate({views:[{path:'climate',sections:[{type:'grid',cards:[{type:'thermostat',entity:'climate.x'}]}]}]},{hass:{states:{}},config:{}}).views[0].sections.some(s=>s.cards[0].heading==='Floor temperatures'),'none found: no section');
 });
+test('heating thermostats show their floor average: matched by floor, ACs left alone',async()=>{
+ const {useFloorThermostats,floorThermostatMap}=await import('../src/climate.mjs');
+ const st=(id,state,attributes)=>[id,{entity_id:id,state,attributes}];
+ const states=Object.fromEntries([
+  st('climate.rest_area_living_nature','heat',{friendly_name:'Living Nature',hvac_modes:['off','auto','fan_only','cool','heat'],current_temperature:17,temperature:19,target_temp_step:1,min_temp:5,max_temp:35}),
+  st('climate.marys_air_conditioner','off',{friendly_name:"Mary's Air Conditioner",hvac_modes:['off','cool','heat','dry','fan_only'],current_temperature:24}),
+  st('sensor.1st_floor_average_temperature','24.5',{friendly_name:'1st floor average temperature',device_class:'temperature'}),
+  st('sensor.ground_floor_average_temperature','20.2',{friendly_name:'Ground floor average temperature',device_class:'temperature'})]);
+ const hass={states,entities:{'climate.rest_area_living_nature':{area_id:'rest_area'},'climate.marys_air_conditioner':{area_id:'marys'}},
+  areas:{rest_area:{floor_id:'1st_floor'},marys:{floor_id:'1st_floor'}},floors:{'1st_floor':{floor_id:'1st_floor',level:1}},devices:{}};
+ assert.deepEqual(floorThermostatMap({},hass),{'climate.rest_area_living_nature':'sensor.1st_floor_average_temperature'});
+ assert.deepEqual(floorThermostatMap({floor_thermostats:{'climate.marys_air_conditioner':'sensor.ground_floor_average_temperature'}},hass)['climate.marys_air_conditioner'],'sensor.ground_floor_average_temperature','set by hand');
+ const output={views:[{sections:[{cards:[{type:'thermostat',entity:'climate.rest_area_living_nature',grid_options:{columns:12}},{type:'tile',entity:'climate.marys_air_conditioner'}]}]}]};
+ useFloorThermostats(output,{},hass);
+ const [nat,ac]=output.views[0].sections[0].cards;
+ assert.equal(nat.type,'custom:button-card'); assert.equal(ac.type,'tile','the AC stays a tile');
+ assert.deepEqual(nat.triggers_update,['climate.rest_area_living_nature','sensor.1st_floor_average_temperature']);
+ globalThis.window={};
+ const html=Function('states',nat.custom_fields.ft.trim().slice(3,-3))(states);
+ assert(html.includes('1st floor average')&&html.includes('24.5°')&&html.includes('Panel 17°')&&html.includes('>19°<'),'floor average big, panel small, setpoint');
+ assert(html.includes('data-to="off"')&&html.includes('>Heat</button>'));
+ delete globalThis.window;
+});
