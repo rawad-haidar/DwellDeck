@@ -599,10 +599,10 @@ export function designEnergy(output, {config = {}, hass = {}}) {
   const sections = [
     section([enHeading('Power flow', 'mdi:transit-connection-variant'), flow], 2),
     section([enHeading('Today', 'mdi:calendar-today'), today]),
+    // A generator (DSE on Modbus, or set under `generator:`) gets its own controller card.
+    ...(gensetSetup(config, hass) ? [gensetSection(gensetSetup(config, hass))] : []),
     // One full-width section: charts two across on a wide screen, one per row on a phone.
-    section([enHeading('History', 'mdi:chart-bar'), ...history], 3),
-    // A generator (DSE on Modbus, or set under `generator:`) gets its own controller card, at the bottom.
-    ...(gensetSetup(config, hass) ? [gensetSection(gensetSetup(config, hass))] : [])
+    section([enHeading('History', 'mdi:chart-bar'), ...history], 3)
   ];
   view.max_columns = 3;
   view.sections = sections.filter(item => item.cards.length > 1);

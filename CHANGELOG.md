@@ -1,48 +1,5 @@
 # Changelog
 
-## 0.9.73-beta.6 — A friendlier board for what each person sees (beta)
-
-- **Limited users is now a board, one panel per person:**
-  - **A summary line** of what they see, in plain words, for example "Sees Rooms (1 of 2 cards), Media".
-  - **Tab buttons** to switch whole tabs on and off.
-  - **For each tab:** its cards with an on/off switch, grouped under their headings, and **Whole tab** to go back to everything on it.
-  - **For each card that's on:** its lights, TVs and other items as chips, tapped to leave one out ("1 of 2 shown").
-  - **A search box** finds cards, rooms and devices across everyone.
-  - **"Copy from…"** gives one person what another sees, and **Clear** (tapped twice) takes everything away.
-- **Nothing changes in what's already set:** choices are saved the same way as before.
-
-## 0.9.73-beta.5 — Floor valves in Climate now (beta)
-
-- **The Climate now card shows every floor heating valve in one row,** named by its floor ("1st Floor", "2nd Floor", "3rd Floor") and highlighted while open, for example "2nd Floor · open". Tap one to see its history. Valves no longer also appear in the running list; the boiler still does.
-
-## 0.9.73-beta.4 — Water tank card (beta)
-
-- **The Climate page's Heating section has a water tank card:**
-  - **While reheating:** "Reheating since 16:33 · 40 min left", with a progress bar.
-  - **Otherwise:** "Off since 09:00".
-  - **Whether the boiler is running.**
-  - **One button:** "Reheat now" or "Stop".
-  - **How it's found:** DwellDeck uses a switch or input_boolean named like "water tank" or "water heater" (or `water_tank:`), with the boiler named like "boiler" (or `water_tank_boiler:`). The reheat lasts 60 minutes, or `water_tank_minutes:`.
-- **The boiler and floor valve buttons are no longer in the Heating section,** since automations run them. They still show in Climate now and the history. To keep the buttons, set `heating_show_all: true`.
-
-## 0.9.73-beta.3 — Thermostats show their floor's average (beta)
-
-- **A heating thermostat on a floor with an average temperature sensor shows the floor's average instead of its own reading.** This applies on the Climate page, in room popups and in the Climate now list. The card shows:
-  - **The floor's average** in large type, with the panel's own reading below it.
-  - **Heat/Off.**
-  - **The setpoint with − and +.**
-- **How a thermostat is matched to its floor:** by the floor its room is on in Home Assistant, or by hand with `floor_thermostats: {climate.x: sensor.y}`. Air conditioners keep their normal cards; they're recognised by name ("Air conditioner", "AC").
-
-## 0.9.73-beta.2 — Floor temperatures on the Climate page (beta)
-
-- **The Climate page shows each floor's average temperature** in a "Floor temperatures" section above the thermostats, lowest floor first. DwellDeck finds temperature sensors named like "Ground floor average temperature" or "1st floor average temperature", or lists the ones set as `climate_averages:` in the dashboard settings.
-- **The Climate now card shows each floor's average too,** under the inside and outside temperatures. Tap one to see its history.
-
-## 0.9.73-beta.1 — Generator at the bottom of the Energy page (beta)
-
-- **The generator is now the last section on the Energy page,** after the History charts. The order is Power flow, Today, History, then Generator (its live state, controls and run history).
-- **Releases can be betas.** A version with a suffix, like this one, is published as a pre-release. The Marketplace offers it only to people who switch on beta versions for DwellDeck.
-
 ## 0.9.72 — The Marketplace
 
 - **The README, install guide and setup screen say Marketplace instead of HACS.** In Home Assistant 2026.11, HACS became the built-in Marketplace (Settings → Marketplace). The install links still work: they open DwellDeck in the Marketplace.
