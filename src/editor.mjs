@@ -8,7 +8,7 @@ import {detectionSensors, snapshotAutomation, cleanupAutomation, SNAPSHOT_DIR, S
 import {SLOTS, ROOM_TEMPLATES} from './data.mjs';
 import {guardAutomation, GUARD_ID} from './guard.mjs';
 import {gensetSetup} from './genset.mjs';
-import {KID_TABS, kidTabs, tabTarget, tabChoices, targetEntities} from './kids.mjs';
+import {KID_TABS, kidTabs, tabTarget, tabChoices, targetEntities, accessSummary, copyAccess} from './kids.mjs';
 
 export class DwellDeckOriginalEditor extends HTMLElement {
   constructor(){super();this.attachShadow({mode:'open'});}
@@ -75,56 +75,77 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     const config={...this.config};delete config.kids;
     return strategy.generate(config,this._hass);
   }
-  // One tab's dropdown: its cards grouped under their headings. Ticking a card shares it; its own
-  // dropdown then lists what is on it, all ticked, to leave some out. Nothing ticked: the whole tab.
+  // One tab's panel: its cards grouped under their headings, each with a switch. A card that is on
+  // lists its items as chips to leave some out. Nothing switched on: the whole tab.
   tabPicker(user,label,choices,target,onChange,whenEmpty='everything on this tab'){
-    const box=document.createElement('details');box.className='tab-access';
-    const summary=document.createElement('summary');box.append(summary);
+    const panel=document.createElement('div');panel.className='tp';
+    const head=document.createElement('div');head.className='tp-head';
+    const title=document.createElement('div');title.className='tp-title';
+    const whole=document.createElement('button');whole.type='button';whole.className='chip';whole.textContent='Whole tab';
+    head.append(title,whole);panel.append(head);
     if(!choices.length){
-      box.append(this.form([{name:'pick',selector:{target:{}}}],{pick:target||{}},value=>{
+      title.textContent=label;
+      panel.append(this.form([{name:'pick',selector:{target:{}}}],{pick:target||{}},value=>{
         const t=value.pick||{};const keep=Object.fromEntries(['area_id','device_id','entity_id'].map(k=>[k,[].concat(t[k]||[])]).filter(([,v])=>v.length));
         onChange(Object.keys(keep).length?keep:null);
       },{pick:`What ${user.name} sees on ${label} (empty: everything)`}));
-      summary.textContent=`${label}`;return box;
+      whole.onclick=()=>{onChange(null);this.renderLimitedUsers(this._limitedList);};
+      return panel;
     }
     const given=target?targetEntities(target,this._hass):new Set();
     const chosen=new Set(target?.cards?.length?choices.filter(c=>target.cards.includes(c.key)||target.cards.includes(c.before)).map(c=>c.key)
       :target?choices.filter(c=>c.refs.every(id=>given.has(id))).map(c=>c.key):[]);
     const allowed=new Set(target?.cards?.length?(target.entity_id||[]):choices.filter(c=>chosen.has(c.key)).flatMap(c=>c.refs));
     const name=id=>this._hass?.states?.[id]?.attributes?.friendly_name||id;
-    const count=()=>{summary.textContent=`${label}: ${chosen.size?`${chosen.size} of ${choices.length} cards`:whenEmpty}`;};
+    const rows=[];
+    const count=()=>{
+      title.innerHTML='';const strong=document.createElement('b');strong.textContent=label;
+      const note=document.createElement('span');note.textContent=chosen.size?` · ${chosen.size} of ${choices.length} cards`:` · ${whenEmpty}`;
+      title.append(strong,note);whole.setAttribute('aria-pressed',chosen.size?'false':'true');
+      rows.forEach(r=>r.refresh());
+    };
     const emit=()=>{
       count();
       const picked=choices.filter(c=>chosen.has(c.key));
       if(!picked.length){onChange(null);return;}
       onChange({cards:picked.map(c=>c.key),entity_id:[...new Set(picked.flatMap(c=>c.refs).filter(id=>allowed.has(id)))].sort()});
     };
+    whole.onclick=()=>{chosen.clear();emit();};
     const groups=new Map();for(const choice of choices){const g=choice.heading||label;if(!groups.has(g))groups.set(g,[]);groups.get(g).push(choice);}
     for(const [heading,items] of groups){
-      const group=groups.size>1?document.createElement('details'):box;
-      if(group!==box){const gs=document.createElement('summary');gs.textContent=heading;group.append(gs);box.append(group);}
+      if(groups.size>1){const gh=document.createElement('div');gh.className='tp-group';gh.textContent=heading;panel.append(gh);}
       for(const choice of items){
-        const row=document.createElement('div');row.className='card-access';
-        const tick=document.createElement('label');const box1=document.createElement('input');box1.type='checkbox';box1.checked=chosen.has(choice.key);
-        tick.append(box1,document.createTextNode(` ${choice.label.startsWith(heading+' · ')?choice.label.slice(heading.length+3):choice.label}`));row.append(tick);
-        const inner=document.createElement('details');const innerSummary=document.createElement('summary');inner.append(innerSummary);
-        const innerCount=()=>{const n=choice.refs.filter(id=>allowed.has(id)).length;innerSummary.textContent=`Items on this card: ${n} of ${choice.refs.length}`;};
+        const text=choice.label.startsWith(heading+' · ')?choice.label.slice(heading.length+3):choice.label;
+        const row=document.createElement('div');row.className='cr';row.dataset.search=`${label} ${heading} ${text} ${choice.refs.map(name).join(' ')}`.toLowerCase();
+        const line=document.createElement('div');line.className='cr-line';
+        const sw=document.createElement('button');sw.type='button';sw.className='sw';sw.setAttribute('role','switch');sw.setAttribute('aria-label',`Show ${text} to ${user.name}`);
+        const nm=document.createElement('span');nm.className='cr-name';nm.textContent=text;
+        const ct=document.createElement('span');ct.className='cr-count';
+        line.append(sw,nm,ct);row.append(line);
+        const chips=document.createElement('div');chips.className='chips';
+        const itemButtons=[];
         for(const id of [...choice.refs].sort((a,b)=>name(a).localeCompare(name(b)))){
-          const item=document.createElement('label');item.className='item-access';const cb=document.createElement('input');cb.type='checkbox';cb.checked=allowed.has(id);
-          cb.onchange=()=>{if(cb.checked)allowed.add(id);else allowed.delete(id);innerCount();emit();};
-          item.append(cb,document.createTextNode(` ${name(id)}`));inner.append(item);
+          const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=name(id);b.title=id;
+          b.onclick=()=>{if(allowed.has(id))allowed.delete(id);else allowed.add(id);emit();};
+          itemButtons.push([b,id]);chips.append(b);
         }
-        innerCount();inner.hidden=!box1.checked||choice.refs.length<2;
-        box1.onchange=()=>{
-          if(box1.checked){chosen.add(choice.key);for(const id of choice.refs)allowed.add(id);
-            inner.querySelectorAll('input').forEach(cb=>{cb.checked=true;});}
-          else chosen.delete(choice.key);
-          inner.hidden=!box1.checked||choice.refs.length<2;innerCount();emit();
+        row.append(chips);
+        row.refresh=()=>{
+          const on=chosen.has(choice.key);sw.setAttribute('aria-checked',on?'true':'false');row.classList.toggle('on',on);
+          const n=choice.refs.filter(id=>allowed.has(id)).length;
+          ct.textContent=on&&choice.refs.length>1?`${n} of ${choice.refs.length} shown`:on?'shown':'hidden';
+          chips.hidden=!on||choice.refs.length<2;
+          for(const [b,id] of itemButtons)b.setAttribute('aria-pressed',allowed.has(id)?'true':'false');
         };
-        row.append(inner);group.append(row);
+        sw.onclick=()=>{
+          if(chosen.has(choice.key))chosen.delete(choice.key);
+          else{chosen.add(choice.key);for(const id of choice.refs)allowed.add(id);}
+          emit();
+        };
+        rows.push(row);panel.append(row);
       }
     }
-    count();return box;
+    count();return panel;
   }
   async renderLimitedUsers(container){
     let users;
@@ -136,10 +157,13 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     const full=await this.fullDashboard().catch(()=>null);
     const choicesFor=tab=>tabChoices(full?.views?.find(view=>view.path===tab),this._hass);
     if(!limitedUsers.length){container.textContent='No non-administrator users yet. Add one in Settings \u2192 People, with Administrator turned off.';return;}
+    this._limitedList=container;
+    const find=document.createElement('input');find.type='search';find.className='find';find.placeholder='Search cards, rooms or devices';find.setAttribute('aria-label','Search cards, rooms or devices');
+    find.oninput=()=>{const q=find.value.trim().toLowerCase();container.querySelectorAll('.cr').forEach(row=>{row.hidden=!!q&&!row.dataset.search.includes(q);});};
+    container.append(find);
     for(const user of limitedUsers){
-      const entry=(this.config.kids||[]).find(kid=>kid.user===user.id||String(kid.user).toLowerCase()===String(user.name).toLowerCase());
-      // Tabs first; each ticked tab gets a dropdown of its cards, and each ticked card one of its items.
-      const holder=document.createElement('div');container.append(holder);
+      // A board per person: who, what they see in a line, tabs as buttons, then each tab's cards.
+      const holder=document.createElement('div');holder.className='ub';container.append(holder);
       const mineNow=()=>(this.config.kids||[]).find(kid=>kid.user===user.id||String(kid.user).toLowerCase()===String(user.name).toLowerCase());
       const write=(tabs,access)=>{
         const others=(this.config.kids||[]).filter(kid=>kid!==mineNow());
@@ -151,17 +175,48 @@ export class DwellDeckOriginalEditor extends HTMLElement {
       const draw=()=>{
         const current=mineNow();
         const tabs=kidTabs(current);
-        const tabsForm=this.form([{name:'tabs',selector:{select:{multiple:true,mode:'list',options:KID_TABS.map(([value,label])=>({value,label}))}}}],{tabs},value=>{
-          const cur=mineNow(),nextTabs=value.tabs||[];
-          const access={};for(const tab of nextTabs){const target=tabTarget(cur,tab);if(target)access[tab]=Object.fromEntries(Object.entries(target).filter(([,v])=>v?.length));}
-          write(nextTabs,access);
-          if(nextTabs.join()!==tabs.join())draw();
-        },{tabs:`${user.name}: tabs they can see`});
+        const head=document.createElement('div');head.className='ub-head';
+        const avatar=document.createElement('span');avatar.className='av';avatar.textContent=String(user.name||'?').trim().charAt(0).toUpperCase();
+        const who=document.createElement('div');who.className='who';
+        const nm=document.createElement('b');nm.textContent=user.name;
+        const line=document.createElement('span');line.className='sum';line.textContent=accessSummary(current,choicesFor);
+        who.append(nm,line);
+        const tools=document.createElement('div');tools.className='tools';
+        // Copy from anyone else on the list; what they see is read when it's picked.
+        const people=limitedUsers.filter(other=>other.id!==user.id);
+        if(people.length){
+          const copy=document.createElement('select');copy.className='copy';copy.setAttribute('aria-label',`Copy what another person sees to ${user.name}`);
+          copy.append(new Option('Copy from…',''),...people.map((other,i)=>new Option(other.name,String(i))));
+          copy.onchange=()=>{
+            const other=people[Number(copy.value)];if(!other)return;
+            const from=(this.config.kids||[]).find(kid=>kid.user===other.id||String(kid.user).toLowerCase()===String(other.name).toLowerCase());
+            const entry=copyAccess(from,user);write(entry.tabs,entry.access||{});draw();
+          };
+          tools.append(copy);
+        }
+        if(tabs.length){
+          const clear=document.createElement('button');clear.type='button';clear.className='chip';clear.textContent='Clear';
+          clear.onclick=()=>{if(clear.dataset.armed!=='1'){clear.dataset.armed='1';clear.textContent='Tap again to clear';setTimeout(()=>{clear.dataset.armed='';clear.textContent='Clear';},4000);return;}write([],{});draw();};
+          tools.append(clear);
+        }
+        head.append(avatar,who,tools);
+        const tabsRow=document.createElement('div');tabsRow.className='chips tabs';tabsRow.setAttribute('aria-label',`Tabs ${user.name} can see`);
+        for(const [value,label] of KID_TABS){
+          const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=label;b.setAttribute('aria-pressed',tabs.includes(value)?'true':'false');
+          b.onclick=()=>{
+            const cur=mineNow();const nextTabs=tabs.includes(value)?tabs.filter(t=>t!==value):KID_TABS.map(([v])=>v).filter(v=>tabs.includes(v)||v===value);
+            const access={};for(const tab of nextTabs){const target=tabTarget(cur,tab);if(target)access[tab]=Object.fromEntries(Object.entries(target).filter(([,v])=>v?.length));}
+            write(nextTabs,access);draw();
+          };
+          tabsRow.append(b);
+        }
+        const tabsForm=document.createElement('div');tabsForm.append(head,tabsRow);
         const pickers=KID_TABS.filter(([tab])=>tabs.includes(tab)).map(([tab,label])=>this.tabPicker(user,label,choicesFor(tab),tabTarget(current,tab),access=>{
           const cur=mineNow();const all={};
           for(const t of kidTabs(cur)){const target=tabTarget(cur,t);if(target)all[t]=Object.fromEntries(Object.entries(target).filter(([,v])=>v?.length));}
           if(access)all[tab]=access;else delete all[tab];
           write(kidTabs(cur),all);
+          line.textContent=accessSummary(mineNow(),choicesFor);
         },tab==='home'&&tabs.length>1?'only what the other tabs give':'everything on this tab'));
         holder.replaceChildren(tabsForm,...pickers);
       };
@@ -414,6 +469,6 @@ export class DwellDeckOriginalEditor extends HTMLElement {
       const domainSlots=SLOTS.filter(s=>s.domain===domain);const labels=Object.fromEntries(domainSlots.map(s=>[s.key,s.label]));
       details.append(this.form(domainSlots.map(s=>({name:s.key,selector:{entity:{filter:{domain:s.domain}}}})),Object.fromEntries(domainSlots.filter(s=>this.config.entities?.[s.key]!==undefined).map(s=>[s.key,this.config.entities[s.key]])),value=>this.change({...this.config,entities:{...this.config.entities,...value}}),labels));this.shadowRoot.append(details);
     }
-    const style=document.createElement('style');style.textContent=':host{display:block}p{line-height:1.6;color:var(--secondary-text-color)}section,details{padding:18px;margin:12px 0;border:1px solid rgba(139,185,216,.2);border-radius:18px;background:linear-gradient(135deg,rgba(71,119,157,.12),rgba(27,45,64,.06))}summary{cursor:pointer;font-weight:600;padding:4px}ha-form{display:block;margin-top:14px}button{font:inherit;font-weight:600;color:#edf5ff;padding:12px 20px;margin:6px 8px 6px 0;border:1px solid rgba(137,194,232,.45);border-radius:13px;background:linear-gradient(120deg,#244b67,#375b82,#496d84);background-size:220% 100%;box-shadow:0 5px 16px rgba(0,0,0,.14);cursor:pointer;transition:background-position .6s ease,box-shadow .3s ease,transform .2s ease}button:hover{background-position:100% 50%;border-color:#ffd16b;box-shadow:0 0 20px rgba(255,209,107,.18);transform:translateY(-1px)}button:active{transform:scale(.98);background:linear-gradient(120deg,#8b6932,#b18a46);color:#fff4d9}button:focus-visible,summary:focus-visible{outline:2px solid #ffd16b;outline-offset:4px}button:disabled{opacity:.55;cursor:wait;transform:none}a{color:#87cef1;text-underline-offset:3px}details.tab-access{margin:10px 0;padding:10px 14px}details.tab-access details{margin:6px 0 6px 14px;padding:6px 10px;border-radius:12px}.card-access{margin:4px 0}.card-access details{margin-left:26px}.item-access{display:block;margin:4px 0 4px 6px}input[type=checkbox]{width:18px;height:18px;vertical-align:-3px}@media(prefers-reduced-motion:reduce){button{transition:none;transform:none!important}}';this.shadowRoot.append(style);
+    const style=document.createElement('style');style.textContent=':host{display:block}p{line-height:1.6;color:var(--secondary-text-color)}section,details{padding:18px;margin:12px 0;border:1px solid rgba(139,185,216,.2);border-radius:18px;background:linear-gradient(135deg,rgba(71,119,157,.12),rgba(27,45,64,.06))}summary{cursor:pointer;font-weight:600;padding:4px}ha-form{display:block;margin-top:14px}button{font:inherit;font-weight:600;color:#edf5ff;padding:12px 20px;margin:6px 8px 6px 0;border:1px solid rgba(137,194,232,.45);border-radius:13px;background:linear-gradient(120deg,#244b67,#375b82,#496d84);background-size:220% 100%;box-shadow:0 5px 16px rgba(0,0,0,.14);cursor:pointer;transition:background-position .6s ease,box-shadow .3s ease,transform .2s ease}button:hover{background-position:100% 50%;border-color:#ffd16b;box-shadow:0 0 20px rgba(255,209,107,.18);transform:translateY(-1px)}button:active{transform:scale(.98);background:linear-gradient(120deg,#8b6932,#b18a46);color:#fff4d9}button:focus-visible,summary:focus-visible{outline:2px solid #ffd16b;outline-offset:4px}button:disabled{opacity:.55;cursor:wait;transform:none}a{color:#87cef1;text-underline-offset:3px}.find{box-sizing:border-box;width:100%;min-height:44px;margin:8px 0 4px;padding:0 14px;border-radius:12px;border:1px solid rgba(139,185,216,.3);background:rgba(0,0,0,.18);color:inherit;font:inherit}.ub{margin:14px 0;padding:16px;border:1px solid rgba(139,185,216,.2);border-radius:18px;background:linear-gradient(135deg,rgba(71,119,157,.12),rgba(27,45,64,.06))}.ub-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.av{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:rgba(213,167,76,.16);color:#efc875;font-weight:700;flex:none}.who{flex:1;min-width:160px;display:grid;gap:2px}.who b{font-size:16px}.sum{font-size:13px;color:var(--secondary-text-color)}.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.copy{min-height:38px;padding:0 10px;border-radius:999px;border:1px solid rgba(139,185,216,.35);background:rgba(0,0,0,.18);color:inherit;font:inherit}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips.tabs{margin:12px 0 4px}button.chip{margin:0;padding:7px 12px;min-height:36px;border-radius:999px;font-weight:600;font-size:13px;background:rgba(0,0,0,.18);border:1px solid rgba(139,185,216,.3);box-shadow:none;color:var(--secondary-text-color)}button.chip:hover{transform:none;box-shadow:none}button.chip[aria-pressed=true]{background:rgba(213,167,76,.14);border-color:#d5a74c;color:#efc875}button.chip[data-armed="1"]{border-color:#ff7885;color:#ffb3ba}.tp{margin:10px 0;padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.14);border:1px solid rgba(139,185,216,.16)}.tp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.tp-title span{color:var(--secondary-text-color);font-size:13px}.tp-group{margin:12px 0 4px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--secondary-text-color)}.cr{padding:6px 0;border-top:1px solid rgba(139,185,216,.1)}.cr-line{display:flex;align-items:center;gap:10px;min-height:40px}.cr-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cr-count{font-size:12px;color:var(--secondary-text-color)}.cr.on .cr-count{color:#efc875}button.sw{flex:none;position:relative;width:46px;height:28px;min-height:0;margin:0;padding:0;border-radius:999px;background:rgba(0,0,0,.3);border:1px solid rgba(139,185,216,.35);box-shadow:none}button.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#91a8bd;transition:left .15s}button.sw[aria-checked=true]{background:rgba(213,167,76,.25);border-color:#d5a74c}button.sw[aria-checked=true]::after{left:21px;background:#efc875}button.sw:hover{transform:none;box-shadow:none}.cr .chips{margin:4px 0 6px 56px}input[type=checkbox]{width:18px;height:18px;vertical-align:-3px}@media(prefers-reduced-motion:reduce){button,button.sw::after{transition:none;transform:none!important}}';this.shadowRoot.append(style);
   }
 }
