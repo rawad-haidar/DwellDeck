@@ -124,16 +124,12 @@ test('a limited user with no tabs gets a clear message, not the dashboard', asyn
 
 // A small stand-in for the page: enough elements to build the editor and tick its checkboxes.
 class El {
-  constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.textContent = ''; this.hidden = false; this.checked = false; this.dataset = {}; this.attrs = {}; this.className = '';
-    const el = this; this.classList = {toggle(c, on) { const set = new Set(el.className.split(' ').filter(Boolean)); (on ?? !set.has(c)) ? set.add(c) : set.delete(c); el.className = [...set].join(' '); }, contains: c => el.className.split(' ').includes(c)}; }
-  setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k]; }
-  set innerHTML(v) { this.children = []; this.textContent = v; }
-  append(...kids) { this.children.push(...kids); } replaceChildren(...kids) { this.children = kids; }
+  constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.textContent = ''; this.hidden = false; this.checked = false; }
+  setAttribute() {} append(...kids) { this.children.push(...kids); } replaceChildren(...kids) { this.children = kids; }
   all() { return this.children.flatMap(c => c instanceof El ? [c, ...c.all()] : []); }
-  querySelectorAll(sel) { return this.all().filter(e => sel.startsWith('.') ? e.className.split(' ').includes(sel.slice(1)) : e.tag === sel); }
+  querySelectorAll(sel) { return this.all().filter(e => e.tag === sel); }
   get text() { return [this.textContent, ...this.children.map(c => c instanceof El ? c.text : c.data || '')].join(''); }
 }
-globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
 const page = () => { globalThis.document = {createElement: tag => new El(tag), createTextNode: data => ({data}), querySelector: () => null}; };
 
 test('each tab lists its own cards, named with the heading above them', async () => {
@@ -191,64 +187,55 @@ test('templates lose what was not given: JSON data, id lists and single ids', as
   assert.equal(narrowCard({content: '{% set lights = ["light.a","light.b"] %}{{ lights | length }}'}, allowed, known).content, '{% set lights = ["light.a"] %}{{ lights | length }}', 'Jinja templates too');
 });
 
-test('the editor: a board per person, tabs as buttons, cards as switches, items as chips', async () => {
+test('the editor: a dropdown per tab, a dropdown per card, and what is saved', async () => {
   const {DwellDeckOriginalEditor} = await import('../src/editor.mjs');
   page();
   const full = {views: [
     {path: 'media', sections: [{type: 'grid', cards: [{type: 'tile', entity: 'media_player.ali_tv'}, {type: 'tile', entity: 'media_player.saloon_tv'}]}]},
     {path: 'rooms', sections: [{type: 'grid', cards: [{type: 'heading', heading: 'Ground'}, {type: 'custom:button-card', name: 'Ali Room', triggers_update: ['light.ali_ceiling', 'climate.ali_ac']}, {type: 'custom:button-card', name: 'Saloon', entity: 'light.saloon'}]}]}]};
+  const tabForms = [];
   const editor = Object.assign(Object.create(DwellDeckOriginalEditor.prototype), {
     config: {type: 'custom:dwelldeck-original', kids: [{user: 'Ali', rooms: ['ali_room']}]},
     _hass: {...hass({}), callWS: async () => [
       {id: 'a1', name: 'Youssef', group_ids: ['system-admin']}, {id: 'k1', name: 'Ali', group_ids: ['system-users']},
       {id: 'k2', name: 'Sara', group_ids: ['system-users']}, {id: 's1', name: 'Supervisor', system_generated: true, group_ids: ['system-users']}]},
     fullDashboard: async () => full,
-    form(schema, data, callback, labels) { const el = new El('ha-form'); el.schema = schema; el.data = data; el.callback = callback; el.labels = labels; return el; },
+    form(schema, data, callback, labels) { const el = new El('ha-form'); el.schema = schema; el.data = data; el.callback = callback; el.labels = labels; if (labels.tabs) tabForms.push(el); return el; },
     change(config) { this.config = config; }
   });
   const container = new El('div');
   await editor.renderLimitedUsers(container);
-  const boards = () => container.querySelectorAll('.ub');
-  assert.deepEqual(boards().map(b => b.querySelectorAll('b')[0].textContent), ['Ali', 'Sara'], 'admins and system users are not listed');
-  const sum = i => boards()[i].querySelectorAll('.sum')[0].textContent;
-  assert.equal(sum(0), 'Sees Rooms (1 picked)', 'Ali\'s old rooms-only entry, in plain words');
-  assert.equal(sum(1), 'Sees nothing yet');
-  const tab = (i, label) => boards()[i].querySelectorAll('.tabs')[0].children.find(b => b.textContent === label);
-  assert.equal(tab(0, 'Rooms').attrs['aria-pressed'], 'true');
-  const panels = i => boards()[i].querySelectorAll('.tp');
-  assert.match(panels(0)[0].querySelectorAll('.tp-title')[0].text, /Rooms · 1 of 2 cards/, 'the room given before is switched on');
-  // Sara: turn on Rooms, then Media.
-  tab(1, 'Rooms').onclick(); tab(1, 'Media').onclick();
-  assert.deepEqual(editor.config.kids.find(k => k.user === 'k2').tabs, ['rooms', 'media'], 'kept in the tab order');
-  const [rooms, media] = panels(1);
-  assert.match(rooms.querySelectorAll('.tp-title')[0].text, /everything on this tab/);
-  const rows = rooms.querySelectorAll('.cr');
-  assert.deepEqual(rows.map(r => r.querySelectorAll('.cr-name')[0].textContent), ['Ali Room', 'Saloon'], 'rows show the card\'s own name');
-  assert.equal(rooms.querySelectorAll('.tp-group').length, 0, 'one heading: no group line');
-  const sw = row => row.querySelectorAll('.sw')[0];
-  sw(rows[0]).onclick();
-  assert.equal(sw(rows[0]).attrs['aria-checked'], 'true');
-  const chips = rows[0].querySelectorAll('.chips')[0];
-  assert.equal(chips.hidden, false, 'a card switched on shows its items');
-  assert(chips.children.every(c => c.attrs['aria-pressed'] === 'true'), 'all its items are given at first');
-  chips.children.find(c => c.textContent === 'Ali AC').onclick();
-  assert.match(rows[0].querySelectorAll('.cr-count')[0].textContent, /1 of 2 shown/);
-  sw(media.querySelectorAll('.cr')[0]).onclick();
+  assert.deepEqual(tabForms.map(f => f.labels.tabs.split(':')[0]), ['Ali', 'Sara'], 'admins and system users are not listed');
+  const holders = container.children.filter(c => c.tag === 'div');
+  const pickers = i => holders[i].children.filter(c => c.tag === 'details');
+  assert.equal(pickers(0).length, 1, 'Ali\'s old rooms-only entry shows as the Rooms tab');
+  const aliRooms = pickers(0)[0];
+  assert.match(aliRooms.children[0].textContent, /Rooms: 1 of 2 cards/, 'the room given before is ticked');
+  // Sara: tick Rooms and Media.
+  tabForms.at(-1).callback({tabs: ['rooms', 'media']});
+  const sara = pickers(1);
+  assert.equal(sara.length, 2, 'one dropdown per ticked tab');
+  const [rooms, media] = sara;
+  assert.match(rooms.children[0].textContent, /everything on this tab/);
+  assert.doesNotMatch(rooms.children[0].textContent, /other tabs/);
+  const roomRows = rooms.querySelectorAll('div');
+  assert.deepEqual(roomRows.map(r => r.children[0].text.trim()), ['Ali Room', 'Saloon'], 'the heading is the group; rows show the card\'s own name');
+  const [aliTick] = roomRows[0].children[0].children;
+  aliTick.checked = true; aliTick.onchange();
+  const items = roomRows[0].children[1];
+  assert.equal(items.hidden, false, 'a ticked card opens the list of its items');
+  const itemBoxes = items.querySelectorAll('input');
+  assert(itemBoxes.every(b => b.checked), 'all its items are given at first');
+  const acBox = itemBoxes.find((b, i) => items.querySelectorAll('label')[i].text.includes('Ali AC'));
+  acBox.checked = false; acBox.onchange();
+  const mediaTick = media.querySelectorAll('input')[0];
+  mediaTick.checked = true; mediaTick.onchange();
   assert.deepEqual(editor.config.kids.find(k => k.user === 'k2'), {user: 'k2', name: 'Sara', tabs: ['rooms', 'media'], access: {
     rooms: {cards: ['Ground · Ali Room'], entity_id: ['light.ali_ceiling']},
     media: {cards: ['Ali TV'], entity_id: ['media_player.ali_tv']}}});
-  // Whole tab: back to everything on Media.
-  media.querySelectorAll('.tp-head')[0].children[1].onclick();
-  assert.equal(editor.config.kids.find(k => k.user === 'k2').access.media, undefined, 'no card switched on: the whole tab');
-  // Copy from Sara to Ali.
-  const copy = boards()[0].querySelectorAll('select')[0];
-  copy.value = '0'; copy.onchange(); // Sara is the only other person
-  assert.deepEqual(editor.config.kids.find(k => k.user === 'k1').tabs, ['rooms', 'media'], 'Ali now sees what Sara sees');
-  // Clear asks once, then clears.
-  const clear = boards()[1].querySelectorAll('.tools')[0].children.find(c => c.textContent === 'Clear');
-  clear.onclick();
-  assert.equal(editor.config.kids.some(k => k.user === 'k2'), true, 'the first tap only asks');
-  clear.onclick();
+  mediaTick.checked = false; mediaTick.onchange();
+  assert.equal(editor.config.kids.find(k => k.user === 'k2').access.media, undefined, 'no card ticked: the whole tab');
+  tabForms.at(-1).callback({tabs: []});
   assert.equal(editor.config.kids.some(k => k.user === 'k2'), false, 'no tabs: back to the full dashboard');
   delete globalThis.document;
 });

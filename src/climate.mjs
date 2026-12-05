@@ -76,10 +76,6 @@ function dwellClimateStatus(states, cfg) {
     .flc{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:6px;padding:5px 10px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line};font-size:13px;color:${cfg.c.muted}}
     .flc b{font-size:15px;font-weight:600;color:${cfg.c.text};font-variant-numeric:tabular-nums}
     .flc:focus-visible{outline:2px solid ${cfg.c.onText};outline-offset:2px}
-    .vl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;color:${cfg.c.muted}}
-    .vlc{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line};color:${cfg.c.muted}}
-    .vlc.open{color:${cfg.c.onText};border-color:${cfg.c.on};background:rgba(213,167,76,.12)}
-    .vlc i{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.35}.vlc.open i{opacity:1}
     .sum{display:flex;flex-wrap:wrap;gap:8px}
     .pill{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:999px;font-size:14px;color:${cfg.c.muted};background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line}}
     .pill.on{color:${cfg.c.onText};border-color:${cfg.c.on};background:rgba(213,167,76,.12)}
@@ -105,11 +101,7 @@ function dwellClimateStatus(states, cfg) {
       <div class="sum"><span class="pill${on.length ? ' on' : ''}"><ha-icon icon="mdi:air-conditioner"></ha-icon>${on.length ? on.length + ' of ' + cfg.climates.length + ' on' : 'All off'}</span>
         ${cfg.heating.length ? `<span class="pill${heatOn.length ? ' on' : ''}"><ha-icon icon="mdi:fire"></ha-icon>${heatOn.length ? 'Heating on' : 'Heating off'}</span>` : ''}
         ${anything ? `<button class="alloff" data-label="${label}" data-ids='${JSON.stringify(ids)}' onclick="event.stopPropagation();window.__dwellClimate.off(this)">${label}</button>` : ''}</div></div>
-    ${(cfg.valves || []).length ? `<div class="vl"><span>Floor valves</span>${cfg.valves.map(v => {
-      const open = states[v.id]?.state === 'on';
-      return `<button class="vlc${open ? ' open' : ''}" data-entity="${v.id}" aria-label="${esc(v.name)} valve ${open ? 'open' : 'closed'}" onclick="event.stopPropagation();window.__dwellClimate.info(this)"><i></i>${esc(v.name)} · ${open ? 'open' : 'closed'}</button>`;
-    }).join('')}</div>` : ''}
-    <div class="list">${anything ? [...on.map(row), ...heatOn.filter(id => !id.startsWith('climate.') && !(cfg.valves || []).some(v => v.id === id)).map(heatRow)].join('')
+    <div class="list">${anything ? [...on.map(row), ...heatOn.filter(id => !id.startsWith('climate.')).map(heatRow)].join('')
       : `<div class="none"><ha-icon icon="mdi:power-sleep"></ha-icon>Nothing is heating or cooling.</div>`}</div>
   </div>`;
 }
@@ -362,12 +354,7 @@ export function designClimate(output, {hass = {}, config = {}} = {}) {
   // Each floor's average, by name: in the Climate now card and as tiles above the thermostats.
   const floorName = id => (hass.states?.[id]?.attributes?.friendly_name || id).replace(/\s*average temperature$/i, '').replace(/^./, ch => ch.toUpperCase());
   const floors = floorAverages(config, hass).map(id => ({id, name: floorName(id)}));
-  // Floor heating valves: a row of their own in Climate now, open or closed, named by their floor.
-  const valves = heating.map(card => card.entity).filter(bound).filter(id => /valve/i.test(`${id} ${hass.states?.[id]?.attributes?.friendly_name || ''}`))
-    .map(id => ({id, name: (hass.states?.[id]?.attributes?.friendly_name || id.split('.')[1].replaceAll('_', ' '))
-      .replace(/electric\s*valve|valve/gi, '').replace(/\s+/g, ' ').trim() || 'Valve'}))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
-  const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null, floors, valves, floorOf: floorThermostatMap(config, hass),
+  const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null, floors, floorOf: floorThermostatMap(config, hass),
     listHeight: CLIMATE_TOP - 150, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText, alert: CL_C.alert}});
   // The water tank heater gets its own card; the boiler and floor valves, which automations run, are
   // left out of the Heating buttons (they still show in Climate now and the history).
