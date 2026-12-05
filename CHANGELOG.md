@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.73-beta.6 — A friendlier board for what each person sees (beta)
+
+- **Limited users is now a board, one panel per person:**
+  - **A summary line** of what they see, in plain words, for example "Sees Rooms (1 of 2 cards), Media".
+  - **Tab buttons** to switch whole tabs on and off.
+  - **For each tab:** its cards with an on/off switch, grouped under their headings, and **Whole tab** to go back to everything on it.
+  - **For each card that's on:** its lights, TVs and other items as chips, tapped to leave one out ("1 of 2 shown").
+  - **A search box** finds cards, rooms and devices across everyone.
+  - **"Copy from…"** gives one person what another sees, and **Clear** (tapped twice) takes everything away.
+- **Nothing changes in what's already set:** choices are saved the same way as before.
+
+## 0.9.73-beta.5 — Floor valves in Climate now (beta)
+
+- **The Climate now card shows every floor heating valve in one row,** named by its floor ("1st Floor", "2nd Floor", "3rd Floor") and highlighted while open, for example "2nd Floor · open". Tap one to see its history. Valves no longer also appear in the running list; the boiler still does.
+
 ## 0.9.73-beta.4 — Water tank card (beta)
 
 - **The Climate page's Heating section has a water tank card:**
