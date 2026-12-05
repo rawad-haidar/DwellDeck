@@ -927,3 +927,81 @@ test('a TV\'s volume is the TV\'s own: not its DLNA renderer\'s; a TV that only 
  assert(!html.includes('type="range"')&&html.includes('aria-label="Volume up" data-entity="media_player.saloon_saloon_tv"'));
  delete globalThis.window;delete globalThis.document;
 });
+test('Climate page: floor average temperatures, lowest floor first',async()=>{
+ const {designClimate,floorAverages}=await import('../src/climate.mjs');
+ const t=(id,name,v)=>[id,{entity_id:id,state:String(v),attributes:{friendly_name:name,device_class:'temperature',unit_of_measurement:'°C'}}];
+ const states=Object.fromEntries([t('sensor.2nd_floor_average_temperature','2nd floor average temperature',14.1),t('sensor.ground_floor_average_temperature','Ground floor average temperature',20.2),
+  t('sensor.1st_floor_average_temperature','1st floor average temperature',16.7),t('sensor.kitchen_temperature','Kitchen temperature',19)]);
+ assert.deepEqual(floorAverages({}, {states}),['sensor.ground_floor_average_temperature','sensor.1st_floor_average_temperature','sensor.2nd_floor_average_temperature']);
+ assert.deepEqual(floorAverages({climate_averages:['sensor.kitchen_temperature']}, {states}),['sensor.kitchen_temperature'],'listed by hand');
+ const output={views:[{path:'climate',sections:[{type:'grid',cards:[{type:'thermostat',entity:'climate.x'}]}]}]};
+ const view=designClimate(output,{hass:{states},config:{}}).views[0];
+ const sec=view.sections.find(s=>s.cards[0].heading==='Floor temperatures');
+ assert(sec,'a Floor temperatures section');
+ assert.deepEqual(sec.cards.slice(1).map(c=>c.name),['Ground floor average','1st floor average','2nd floor average']);
+ const order=view.sections.map(s=>s.cards[0].heading);
+ assert(order.indexOf('Floor temperatures')<order.indexOf('Thermostats'),'just above the thermostats');
+ const status=view.sections.find(s=>s.cards[0].heading==='Climate now').cards[1];
+ assert(status.triggers_update.includes('sensor.1st_floor_average_temperature'));
+ globalThis.window={};
+ const html=Function('states',status.custom_fields.status.trim().slice(3,-3))(states);
+ assert(/Ground floor <b>20\.2°<\/b>.*1st floor <b>16\.7°<\/b>.*2nd floor <b>14\.1°<\/b>/s.test(html),'each floor in the Climate now card');
+ delete globalThis.window;
+ assert(!designClimate({views:[{path:'climate',sections:[{type:'grid',cards:[{type:'thermostat',entity:'climate.x'}]}]}]},{hass:{states:{}},config:{}}).views[0].sections.some(s=>s.cards[0].heading==='Floor temperatures'),'none found: no section');
+});
+test('heating thermostats show their floor average: matched by floor, ACs left alone',async()=>{
+ const {useFloorThermostats,floorThermostatMap}=await import('../src/climate.mjs');
+ const st=(id,state,attributes)=>[id,{entity_id:id,state,attributes}];
+ const states=Object.fromEntries([
+  st('climate.rest_area_living_nature','heat',{friendly_name:'Living Nature',hvac_modes:['off','auto','fan_only','cool','heat'],current_temperature:17,temperature:19,target_temp_step:1,min_temp:5,max_temp:35}),
+  st('climate.marys_air_conditioner','off',{friendly_name:"Mary's Air Conditioner",hvac_modes:['off','cool','heat','dry','fan_only'],current_temperature:24}),
+  st('sensor.1st_floor_average_temperature','24.5',{friendly_name:'1st floor average temperature',device_class:'temperature'}),
+  st('sensor.ground_floor_average_temperature','20.2',{friendly_name:'Ground floor average temperature',device_class:'temperature'})]);
+ const hass={states,entities:{'climate.rest_area_living_nature':{area_id:'rest_area'},'climate.marys_air_conditioner':{area_id:'marys'}},
+  areas:{rest_area:{floor_id:'1st_floor'},marys:{floor_id:'1st_floor'}},floors:{'1st_floor':{floor_id:'1st_floor',level:1}},devices:{}};
+ assert.deepEqual(floorThermostatMap({},hass),{'climate.rest_area_living_nature':'sensor.1st_floor_average_temperature'});
+ assert.deepEqual(floorThermostatMap({floor_thermostats:{'climate.marys_air_conditioner':'sensor.ground_floor_average_temperature'}},hass)['climate.marys_air_conditioner'],'sensor.ground_floor_average_temperature','set by hand');
+ const output={views:[{sections:[{cards:[{type:'thermostat',entity:'climate.rest_area_living_nature',grid_options:{columns:12}},{type:'tile',entity:'climate.marys_air_conditioner'}]}]}]};
+ useFloorThermostats(output,{},hass);
+ const [nat,ac]=output.views[0].sections[0].cards;
+ assert.equal(nat.type,'custom:button-card'); assert.equal(ac.type,'tile','the AC stays a tile');
+ assert.deepEqual(nat.triggers_update,['climate.rest_area_living_nature','sensor.1st_floor_average_temperature']);
+ globalThis.window={};
+ const html=Function('states',nat.custom_fields.ft.trim().slice(3,-3))(states);
+ assert(html.includes('1st floor average')&&html.includes('24.5°')&&html.includes('Panel 17°')&&html.includes('>19°<'),'floor average big, panel small, setpoint');
+ assert(html.includes('data-to="off"')&&html.includes('>Heat</button>'));
+ delete globalThis.window;
+});
+test('card entities: a card reads the entity chosen for it, or leaves one out, after discovery too',async()=>{
+ const {applyCardEntities,cardOverrideChoices}=await import('../src/overrides.mjs');
+ const s=n=>({state:'20',attributes:{friendly_name:n}});
+ const hass={states:{'sensor.kitchen_temp':s('Kitchen temp'),'sensor.cube_temp':s('Cube temp'),'light.a':s('A'),'light.b':s('B')}};
+ const build=()=>({views:[{path:'climate',sections:[{type:'grid',cards:[{type:'heading',heading:'Rooms'},
+  {type:'tile',name:'Kitchen',entity:'sensor.kitchen_temp'},{type:'entities',title:'Lights',entities:['light.a','light.b']}]}]}]});
+ assert.deepEqual(cardOverrideChoices(build(),'climate',hass).map(c=>[c.key,c.refs.join()]),[['Rooms · Kitchen','sensor.kitchen_temp'],['Rooms · Lights','light.a,light.b']]);
+ const config={card_entities:{'climate|Rooms · Kitchen':{'sensor.kitchen_temp':'sensor.cube_temp'},'climate|Rooms · Lights':{'light.b':null}}};
+ const cards=applyCardEntities(build(),config,hass).views[0].sections[0].cards;
+ assert.equal(cards[1].entity,'sensor.cube_temp','reads the chosen entity');
+ assert.deepEqual(cards[2].entities,['light.a'],'the cleared one is left out');
+ assert.equal(applyCardEntities(build(),{},hass).views[0].sections[0].cards[1].entity,'sensor.kitchen_temp','nothing chosen: as found');
+});
+test('Climate floors from the editor: each floor\'s temperature and the thermostat that shows it',async()=>{
+ const {floorAverages,floorThermostatMap,useFloorThermostats}=await import('../src/climate.mjs');
+ const st=(id,state,attributes)=>[id,{entity_id:id,state,attributes}];
+ const states=Object.fromEntries([st('sensor.cube_t','21.4',{friendly_name:'Cube',device_class:'temperature'}),st('sensor.office_p4','18.0',{friendly_name:'Office P4',device_class:'temperature'}),
+  st('climate.kitchen_nature','heat',{friendly_name:'Kitchen Nature',hvac_modes:['off','heat','cool'],current_temperature:19,temperature:22,min_temp:5,max_temp:35}),
+  st('climate.office_nature','off',{friendly_name:'Office Nature',hvac_modes:['off','heat'],current_temperature:17,temperature:20})]);
+ const config={climate_floors:[{name:'Ground floor',temperature:'sensor.cube_t',thermostat:'climate.kitchen_nature'},{temperature:'sensor.office_p4',thermostat:'climate.office_nature'}]};
+ assert.deepEqual(floorAverages(config,{states}),['sensor.cube_t','sensor.office_p4'],'in the order given');
+ assert.deepEqual(floorThermostatMap(config,{states}),{'climate.kitchen_nature':'sensor.cube_t','climate.office_nature':'sensor.office_p4'});
+ const out={views:[{sections:[{cards:[{type:'thermostat',entity:'climate.kitchen_nature'}]}]}]};
+ useFloorThermostats(out,config,{states});
+ globalThis.window={};
+ const card=out.views[0].sections[0].cards[0];
+ const html=Function('states',card.custom_fields.ft.trim().slice(3,-3))(states);
+ assert(html.includes('<svg')&&html.includes('<path'),'a round dial');
+ assert(html.includes('21.4°')&&html.includes('Ground floor')&&html.includes('Panel 19°'),'the floor temperature in the middle, named as set');
+ assert(html.includes('>Heating<'),'heating while the floor is under the setpoint');
+ assert(html.includes('aria-label="Raise the setpoint"'));
+ delete globalThis.window;
+});

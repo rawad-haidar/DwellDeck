@@ -9,7 +9,8 @@ import {cameraDetectionSection} from './detection.mjs';
 import {designHome} from './home.mjs';
 import {designSecurity} from './security.mjs';
 import {designEnergy} from './energy.mjs';
-import {designClimate} from './climate.mjs';
+import {designClimate, useFloorThermostats} from './climate.mjs';
+import {applyCardEntities} from './overrides.mjs';
 import {designMusic, designMediaHistory} from './music.mjs';
 import {LABELS} from './data.mjs';
 
@@ -61,7 +62,8 @@ export function lightsOneByOne(dashboard) {
 }
 
 export function generateOriginal(template, slots, roomTemplates, config, hass = {}) {
-  return withRegistryIndex(() => buildOriginal(template, slots, roomTemplates, config, hass));
+  // Then each card reads the entities chosen for it in the editor (Card entities).
+  return withRegistryIndex(() => applyCardEntities(buildOriginal(template, slots, roomTemplates, config, hass), config, hass));
 }
 function buildOriginal(template, slots, roomTemplates, config, hass) {
   if (config.auto_discover) config = discoverConfiguration(config, hass, roomTemplates, slots);
@@ -162,7 +164,9 @@ function buildOriginal(template, slots, roomTemplates, config, hass) {
   designHome(output, {prefix, hass, config});
   designSecurity(output, {prefix});
   designEnergy(output, {config, hass});
-  designClimate(output, {hass});
+  designClimate(output, {hass, config});
+  // Heating thermostats show their floor's average temperature, where there is one.
+  useFloorThermostats(output, config, hass);
   designMusic(output, config);
   designMediaHistory(output, {hass});
   // Rows in entity lists (history graphs, mini graphs, entities cards) are not cards:

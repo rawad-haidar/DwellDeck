@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.74-beta.1 — Permissions by level, floor temperatures and card entities
+
+- **Permissions · who sees what.** The Limited users part of the editor is now one board, like an access matrix. Each non-administrator gets a level from a dropdown (Full dashboard, Family, Kids, Guest). The table has a column per level, with Admin always ✓, and a row per tab; open a tab (▸) to tick single cards under their headings. A tab with no card ticked gives the whole tab. Levels can be renamed, added and removed. People set up before keep their own choices until you put them on a level. Protection (the guard) follows the levels too.
+- **Climate · floor temperatures.** Three floors, each with a name, a temperature (an average sensor, a room sensor or an air conditioner) and the thermostat that heats it. Found automatically from sensors named like "1st floor average temperature" until you pick them.
+- **The Nature thermostats are round dials again**, like Home Assistant's own, with the floor temperature in the middle, the panel's own reading under it, Heat/Off and − / + for the setpoint.
+- **Back from the 0.9.73 betas:** each floor's average in Climate now and as tiles, the floor valves row (open or closed), and the water tank card with Reheat now. The boiler and valve buttons, which automations run, are hidden from Heating unless `heating_show_all: true`.
+- **Card entities.** Every card on every tab, with the entities it reads: pick another entity to read instead, or clear one to leave it out. Saved as `card_entities` and applied after the dashboard is built, so automatic discovery keeps your choices.
+
 ## 0.9.72 — The Marketplace
 
 - **The README, install guide and setup screen say Marketplace instead of HACS.** In Home Assistant 2026.11, HACS became the built-in Marketplace (Settings → Marketplace). The install links still work: they open DwellDeck in the Marketplace.

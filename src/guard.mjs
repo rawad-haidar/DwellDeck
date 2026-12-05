@@ -5,7 +5,7 @@
 // the editor as "DwellDeck · Guard".
 import {roomEntities, withRegistryIndex} from './discovery.mjs';
 import {isTv, withoutDuplicatePlayers} from './tv.mjs';
-import {kidPicked} from './kids.mjs';
+import {kidPicked, resolvedKids} from './kids.mjs';
 
 export const GUARD_ID = 'dwelldeck_guard';
 // Domains where a change by a limited user is undone unless the entity is one of theirs.
@@ -33,7 +33,7 @@ export function allowedEntities(rooms, hass) {
 export function guardAutomation(config, hass, users = []) {
   const userId = kid => users.find(user => user.id === kid.user || String(user.name).toLowerCase() === String(kid.user).toLowerCase())?.id;
   const allowed = {};
-  for (const kid of config.kids || []) {
+  for (const kid of resolvedKids(config)) {
     const id = userId(kid);
     if (!id) continue;
     const picked = kidPicked(kid, hass);

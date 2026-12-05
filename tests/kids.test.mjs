@@ -127,7 +127,8 @@ class El {
   constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.textContent = ''; this.hidden = false; this.checked = false; }
   setAttribute() {} append(...kids) { this.children.push(...kids); } replaceChildren(...kids) { this.children = kids; }
   all() { return this.children.flatMap(c => c instanceof El ? [c, ...c.all()] : []); }
-  querySelectorAll(sel) { return this.all().filter(e => e.tag === sel); }
+  querySelectorAll(sel) { return this.all().filter(e => sel.startsWith('.') ? e.className === sel.slice(1) : e.tag === sel); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   get text() { return [this.textContent, ...this.children.map(c => c instanceof El ? c.text : c.data || '')].join(''); }
 }
 const page = () => { globalThis.document = {createElement: tag => new El(tag), createTextNode: data => ({data}), querySelector: () => null}; };
@@ -187,56 +188,65 @@ test('templates lose what was not given: JSON data, id lists and single ids', as
   assert.equal(narrowCard({content: '{% set lights = ["light.a","light.b"] %}{{ lights | length }}'}, allowed, known).content, '{% set lights = ["light.a"] %}{{ lights | length }}', 'Jinja templates too');
 });
 
-test('the editor: a dropdown per tab, a dropdown per card, and what is saved', async () => {
+test('the permission board: a level per person, and a matrix of tabs and cards per level', async () => {
   const {DwellDeckOriginalEditor} = await import('../src/editor.mjs');
   page();
   const full = {views: [
     {path: 'media', sections: [{type: 'grid', cards: [{type: 'tile', entity: 'media_player.ali_tv'}, {type: 'tile', entity: 'media_player.saloon_tv'}]}]},
     {path: 'rooms', sections: [{type: 'grid', cards: [{type: 'heading', heading: 'Ground'}, {type: 'custom:button-card', name: 'Ali Room', triggers_update: ['light.ali_ceiling', 'climate.ali_ac']}, {type: 'custom:button-card', name: 'Saloon', entity: 'light.saloon'}]}]}]};
-  const tabForms = [];
   const editor = Object.assign(Object.create(DwellDeckOriginalEditor.prototype), {
     config: {type: 'custom:dwelldeck-original', kids: [{user: 'Ali', rooms: ['ali_room']}]},
     _hass: {...hass({}), callWS: async () => [
       {id: 'a1', name: 'Youssef', group_ids: ['system-admin']}, {id: 'k1', name: 'Ali', group_ids: ['system-users']},
       {id: 'k2', name: 'Sara', group_ids: ['system-users']}, {id: 's1', name: 'Supervisor', system_generated: true, group_ids: ['system-users']}]},
     fullDashboard: async () => full,
-    form(schema, data, callback, labels) { const el = new El('ha-form'); el.schema = schema; el.data = data; el.callback = callback; el.labels = labels; if (labels.tabs) tabForms.push(el); return el; },
+    form() { return new El('ha-form'); },
     change(config) { this.config = config; }
   });
   const container = new El('div');
   await editor.renderLimitedUsers(container);
-  assert.deepEqual(tabForms.map(f => f.labels.tabs.split(':')[0]), ['Ali', 'Sara'], 'admins and system users are not listed');
-  const holders = container.children.filter(c => c.tag === 'div');
-  const pickers = i => holders[i].children.filter(c => c.tag === 'details');
-  assert.equal(pickers(0).length, 1, 'Ali\'s old rooms-only entry shows as the Rooms tab');
-  const aliRooms = pickers(0)[0];
-  assert.match(aliRooms.children[0].textContent, /Rooms: 1 of 2 cards/, 'the room given before is ticked');
-  // Sara: tick Rooms and Media.
-  tabForms.at(-1).callback({tabs: ['rooms', 'media']});
-  const sara = pickers(1);
-  assert.equal(sara.length, 2, 'one dropdown per ticked tab');
-  const [rooms, media] = sara;
-  assert.match(rooms.children[0].textContent, /everything on this tab/);
-  assert.doesNotMatch(rooms.children[0].textContent, /other tabs/);
-  const roomRows = rooms.querySelectorAll('div');
-  assert.deepEqual(roomRows.map(r => r.children[0].text.trim()), ['Ali Room', 'Saloon'], 'the heading is the group; rows show the card\'s own name');
-  const [aliTick] = roomRows[0].children[0].children;
-  aliTick.checked = true; aliTick.onchange();
-  const items = roomRows[0].children[1];
-  assert.equal(items.hidden, false, 'a ticked card opens the list of its items');
-  const itemBoxes = items.querySelectorAll('input');
-  assert(itemBoxes.every(b => b.checked), 'all its items are given at first');
-  const acBox = itemBoxes.find((b, i) => items.querySelectorAll('label')[i].text.includes('Ali AC'));
-  acBox.checked = false; acBox.onchange();
-  const mediaTick = media.querySelectorAll('input')[0];
-  mediaTick.checked = true; mediaTick.onchange();
-  assert.deepEqual(editor.config.kids.find(k => k.user === 'k2'), {user: 'k2', name: 'Sara', tabs: ['rooms', 'media'], access: {
-    rooms: {cards: ['Ground · Ali Room'], entity_id: ['light.ali_ceiling']},
-    media: {cards: ['Ali TV'], entity_id: ['media_player.ali_tv']}}});
-  mediaTick.checked = false; mediaTick.onchange();
-  assert.equal(editor.config.kids.find(k => k.user === 'k2').access.media, undefined, 'no card ticked: the whole tab');
-  tabForms.at(-1).callback({tabs: []});
-  assert.equal(editor.config.kids.some(k => k.user === 'k2'), false, 'no tabs: back to the full dashboard');
+  const board = () => container.querySelector('.pm');
+  const selects = () => board().querySelectorAll('select');
+  assert.deepEqual(selects().map(s => s.children.map(o => o.textContent)), [
+    ['Full dashboard', 'Family', 'Kids', 'Guest', 'Own choices (set before levels)'],
+    ['Full dashboard', 'Family', 'Kids', 'Guest']], 'admins and system users are not listed; Ali keeps his choices from before');
+  assert.equal(selects()[0].value, '__own');
+  // Sara goes on Kids.
+  selects()[1].value = 'kids'; selects()[1].onchange();
+  assert.deepEqual(editor.config.kids.find(k => k.user === 'k2'), {user: 'k2', name: 'Sara', level: 'kids'});
+  assert.deepEqual(editor.config.levels.map(l => l.name), ['Family', 'Kids', 'Guest'], 'the levels are saved with the first person on one');
+  // The matrix: Admin ✓, then a column per level.
+  const head = () => board().querySelectorAll('th').map(th => th.textContent);
+  assert.deepEqual(head(), ['Tab / card', 'Admin', 'Family', 'Kids', 'Guest']);
+  const rows = () => board().querySelectorAll('tr');
+  const tabRow = name => rows().find(r => r.className === 'pm-tab' && r.children[0].children[0].textContent.endsWith(name));
+  const tick = (row, level) => { const cb = row.children[2 + level].querySelector('input'); cb.checked = !cb.checked; cb.onchange(); };
+  tick(tabRow('Media'), 1);
+  assert.deepEqual(editor.config.levels[1], {key: 'kids', name: 'Kids', tabs: ['media']}, 'a ticked tab: the whole tab');
+  // Open Rooms and tick one card for Kids: the tab is ticked with it.
+  tabRow('Rooms').children[0].children[0].onclick();
+  const cardRow = name => rows().find(r => r.className === 'pm-card' && r.children[0].textContent === name);
+  assert(rows().some(r => r.className === 'pm-group' && r.children[0].textContent === 'Ground'), 'cards under their heading');
+  tick(cardRow('Ali Room'), 1);
+  assert.deepEqual(editor.config.levels[1].tabs, ['media', 'rooms']);
+  assert.deepEqual(editor.config.levels[1].access, {rooms: {cards: ['Ground · Ali Room'], entity_id: ['climate.ali_ac', 'light.ali_ceiling']}});
+  assert.match(tabRow('Rooms').children[3].text, /1\/2/, 'how many cards of the tab are given');
+  // What Sara gets: the level's tabs and cards.
+  const {kidFor, resolvedKids} = await import('../src/kids.mjs');
+  assert.deepEqual(kidFor(editor.config, {id: 'k2', name: 'Sara'}).tabs, ['media', 'rooms']);
+  assert.equal(resolvedKids(editor.config).length, 2);
+  // Rename a level; remove the card again; untick the tab.
+  const nameInput = board().querySelectorAll('input').find(i => i.value === 'Guest');
+  nameInput.value = 'Visitors'; nameInput.onchange();
+  assert.equal(editor.config.levels[2].name, 'Visitors');
+  assert(head().includes('Visitors'));
+  tick(cardRow('Ali Room'), 1);
+  assert.equal(editor.config.levels[1].access, undefined, 'no card ticked: the whole tab again');
+  tick(tabRow('Media'), 1); tick(tabRow('Rooms'), 1);
+  assert.equal(editor.config.levels[1].tabs, undefined);
+  // Back to the full dashboard.
+  selects()[1].value = ''; selects()[1].onchange();
+  assert.equal(editor.config.kids.some(k => k.user === 'k2'), false);
   delete globalThis.document;
 });
 

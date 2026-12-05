@@ -55,7 +55,9 @@ function dwellClimateStatus(states, cfg) {
     return {word, icon, tone: /heat/i.test(word) ? 'heat' : /cool/i.test(word) ? 'cool' : 'other'};
   };
   const row = id => {
-    const e = states[id], m = mode(e), cur = e.attributes?.current_temperature, set = e.attributes?.temperature;
+    // A heating thermostat with a floor average shows the floor's temperature.
+    const avg = cfg.floorOf?.[id] ? Number(states[cfg.floorOf[id]]?.state) : NaN;
+    const e = states[id], m = mode(e), cur = Number.isFinite(avg) ? avg.toFixed(1) : e.attributes?.current_temperature, set = e.attributes?.temperature;
     return `<button class="row" data-entity="${id}" onclick="event.stopPropagation();window.__dwellClimate.info(this)"><ha-icon icon="${m.icon}" class="${m.tone}"></ha-icon>
       <span class="nm">${esc(name(id))}</span><span class="md ${m.tone}">${esc(m.word)}</span><span class="tp">${cur ?? '—'}° <span class="ar">→</span> ${set ?? '—'}°</span></button>`;
   };
@@ -70,6 +72,14 @@ function dwellClimateStatus(states, cfg) {
     .big{font-size:44px;line-height:1;font-weight:600;letter-spacing:-1px;color:${cfg.c.text};font-variant-numeric:tabular-nums}
     .lbl{font-size:14px;color:${cfg.c.muted};margin-bottom:6px}
     .out{font-size:14px;color:${cfg.c.muted};margin-top:6px}
+    .fl{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+    .flc{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:6px;padding:5px 10px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line};font-size:13px;color:${cfg.c.muted}}
+    .flc b{font-size:15px;font-weight:600;color:${cfg.c.text};font-variant-numeric:tabular-nums}
+    .flc:focus-visible{outline:2px solid ${cfg.c.onText};outline-offset:2px}
+    .vl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;color:${cfg.c.muted}}
+    .vlc{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line};color:${cfg.c.muted}}
+    .vlc.open{color:${cfg.c.onText};border-color:${cfg.c.on};background:rgba(213,167,76,.12)}
+    .vlc i{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.35}.vlc.open i{opacity:1}
     .sum{display:flex;flex-wrap:wrap;gap:8px}
     .pill{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:999px;font-size:14px;color:${cfg.c.muted};background:rgba(0,0,0,.18);border:1px solid ${cfg.c.line}}
     .pill.on{color:${cfg.c.onText};border-color:${cfg.c.on};background:rgba(213,167,76,.12)}
@@ -87,11 +97,19 @@ function dwellClimateStatus(states, cfg) {
     .row:focus-visible,.alloff:focus-visible{outline:2px solid ${cfg.c.onText};outline-offset:2px}
   </style><div class="cs">
     <div class="top"><div><div class="lbl">Inside, average of ${temps.length} rooms</div><div class="big">${inside === null ? '—' : inside.toFixed(1) + '°'}</div>
-      ${Number.isFinite(outside) ? `<div class="out">Outside ${Math.round(outside)}°</div>` : ''}</div>
+      ${Number.isFinite(outside) ? `<div class="out">Outside ${Math.round(outside)}°</div>` : ''}
+      ${(cfg.floors || []).length ? `<div class="fl">${cfg.floors.map(f => {
+        const v = Number(states[f.id]?.state);
+        return `<button class="flc" data-entity="${f.id}" aria-label="${esc(f.name)} ${Number.isFinite(v) ? v.toFixed(1) + '°' : 'no reading'}" onclick="event.stopPropagation();window.__dwellClimate.info(this)">${esc(f.name)} <b>${Number.isFinite(v) ? v.toFixed(1) + '°' : '—'}</b></button>`;
+      }).join('')}</div>` : ''}</div>
       <div class="sum"><span class="pill${on.length ? ' on' : ''}"><ha-icon icon="mdi:air-conditioner"></ha-icon>${on.length ? on.length + ' of ' + cfg.climates.length + ' on' : 'All off'}</span>
         ${cfg.heating.length ? `<span class="pill${heatOn.length ? ' on' : ''}"><ha-icon icon="mdi:fire"></ha-icon>${heatOn.length ? 'Heating on' : 'Heating off'}</span>` : ''}
         ${anything ? `<button class="alloff" data-label="${label}" data-ids='${JSON.stringify(ids)}' onclick="event.stopPropagation();window.__dwellClimate.off(this)">${label}</button>` : ''}</div></div>
-    <div class="list">${anything ? [...on.map(row), ...heatOn.filter(id => !id.startsWith('climate.')).map(heatRow)].join('')
+    ${(cfg.valves || []).length ? `<div class="vl"><span>Floor valves</span>${cfg.valves.map(v => {
+      const open = states[v.id]?.state === 'on';
+      return `<button class="vlc${open ? ' open' : ''}" data-entity="${v.id}" aria-label="${esc(v.name)} valve ${open ? 'open' : 'closed'}" onclick="event.stopPropagation();window.__dwellClimate.info(this)"><i></i>${esc(v.name)} · ${open ? 'open' : 'closed'}</button>`;
+    }).join('')}</div>` : ''}
+    <div class="list">${anything ? [...on.map(row), ...heatOn.filter(id => !id.startsWith('climate.') && !(cfg.valves || []).some(v => v.id === id)).map(heatRow)].join('')
       : `<div class="none"><ha-icon icon="mdi:power-sleep"></ha-icon>Nothing is heating or cooling.</div>`}</div>
   </div>`;
 }
@@ -100,7 +118,7 @@ function climateStatusCard(cfg) {
   return {
     type: 'custom:button-card', show_name: false, show_icon: false, show_state: false, show_label: false,
     tap_action: {action: 'none'}, hold_action: {action: 'none'}, variables: {dwell_static: true},
-    triggers_update: [...cfg.climates, ...cfg.heating, ...(cfg.weather ? [cfg.weather] : [])],
+    triggers_update: [...new Set([...cfg.climates, ...cfg.heating, ...(cfg.weather ? [cfg.weather] : []), ...(cfg.floors || []).map(f => f.id), ...Object.values(cfg.floorOf || {})])],
     custom_fields: {status: touchSafe(`(${dwellClimateStatus.toString()})(states, ${JSON.stringify(cfg)})`)},
     styles: {
       card: [{padding: '20px 22px'}, {height: `${CLIMATE_TOP}px`}, {'box-sizing': 'border-box'}, {overflow: 'hidden'}, {'border-radius': '20px'},
@@ -308,7 +326,27 @@ function climateHistoryCard(cfg) {
   };
 }
 
-export function designClimate(output, {hass = {}} = {}) {
+// Floor average temperatures: sensors named like "Ground floor average temperature" (or listed under
+// `climate_averages:`), lowest floor first.
+export function floorAverages(config = {}, hass = {}) {
+  const states = hass.states || {};
+  // Set in the editor (Climate → Floor temperatures): one temperature per floor, in the order given.
+  const floors = Array.isArray(config.climate_floors) ? config.climate_floors.map(f => f?.temperature).filter(id => states[id]) : [];
+  if (floors.length) return [...new Set(floors)];
+  const chosen = Array.isArray(config.climate_averages) ? config.climate_averages.filter(id => states[id]) : null;
+  const found = chosen || Object.keys(states).filter(id => /^sensor\..*(floor.*average|average.*floor).*temperature/.test(id)
+    && states[id].attributes?.device_class === 'temperature');
+  const level = id => {
+    const text = `${id} ${states[id]?.attributes?.friendly_name || ''}`.toLowerCase();
+    if (/basement|underground/.test(text)) return -1;
+    if (/ground/.test(text)) return 0;
+    const m = text.match(/(\d+)\s*(?:st|nd|rd|th)?[\s_]*floor/);
+    return m ? Number(m[1]) : 50;
+  };
+  return [...found].sort((a, b) => level(a) - level(b) || a.localeCompare(b));
+}
+
+export function designClimate(output, {hass = {}, config = {}} = {}) {
   const view = output.views.find(item => item.path === 'climate');
   if (!view?.sections?.length) return output;
   const cards = view.sections.flatMap(section => section.cards || []);
@@ -324,13 +362,28 @@ export function designClimate(output, {hass = {}} = {}) {
   const bound = id => typeof id === 'string' && !id.includes('.dwelldeck_slot_');
   const weather = output.views.flatMap(item => item.sections || []).flatMap(section => section.cards || []).map(card => card.entity).find(id => bound(id) && id.startsWith('weather.'));
   const climates = [...new Set([...acTiles, ...thermostats].map(card => card.entity).filter(bound))];
-  const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null,
+  // Each floor's average, by name: in the Climate now card and as tiles above the thermostats.
+  const named = Object.fromEntries((Array.isArray(config.climate_floors) ? config.climate_floors : []).filter(f => f?.temperature && f?.name).map(f => [f.temperature, f.name]));
+  const floorName = id => named[id] || (hass.states?.[id]?.attributes?.friendly_name || id).replace(/\s*average temperature$/i, '').replace(/^./, ch => ch.toUpperCase());
+  const floors = floorAverages(config, hass).map(id => ({id, name: floorName(id)}));
+  // Floor heating valves: a row of their own in Climate now, open or closed, named by their floor.
+  const valves = heating.map(card => card.entity).filter(bound).filter(id => /valve/i.test(`${id} ${hass.states?.[id]?.attributes?.friendly_name || ''}`))
+    .map(id => ({id, name: (hass.states?.[id]?.attributes?.friendly_name || id.split('.')[1].replaceAll('_', ' '))
+      .replace(/electric\s*valve|valve/gi, '').replace(/\s+/g, ' ').trim() || 'Valve'}))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+  const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null, floors, valves, floorOf: floorThermostatMap(config, hass),
     listHeight: CLIMATE_TOP - 150, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText, alert: CL_C.alert}});
+  // The water tank heater gets its own card; the boiler and floor valves, which automations run, are
+  // left out of the Heating buttons (they still show in Climate now and the history).
+  // `heating_show_all: true` keeps every heating button.
+  const tank = waterTankSetup(config, hass, heating.map(card => card.entity).filter(bound));
+  const automatic = id => /valve|boiler|chedier|chaudi/i.test(`${id} ${hass.states?.[id]?.attributes?.friendly_name || ''}`);
+  const heatingButtons = heating.filter(card => card.entity !== tank?.entity && (config.heating_show_all || !automatic(card.entity)));
   // Heating tiles fill the column beside the status card, one height each.
   // More than three: two across, so each stays a comfortable size.
-  const across = heating.length > 3 ? 2 : 1, rows = Math.ceil(heating.length / across);
+  const across = heatingButtons.length > 3 ? 2 : 1, rows = Math.ceil(heatingButtons.length / across);
   const heatHeight = rows ? Math.max(56, Math.floor((CLIMATE_TOP - 8 * (rows - 1)) / rows)) : 56;
-  for (const tile of heating) {
+  for (const tile of heatingButtons) {
     tile.grid_options = {columns: 12 / across, rows: 'auto'};
     const css = `ha-card { height: ${heatHeight}px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; border-radius: 16px; }`;
     tile.card_mod = {...(tile.card_mod || {}), style: `${tile.card_mod?.style || ''} ${css}`};
@@ -348,16 +401,225 @@ export function designClimate(output, {hass = {}} = {}) {
   const historyCard = (climates.length || heating.length) ? climateHistoryCard({climates, heating: heating.map(card => card.entity).filter(bound), names,
     c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, onText: CL_C.onText}}) : history[0];
   const section = (items, span) => ({type: 'grid', ...(span ? {column_span: span} : {}), cards: items.filter(Boolean)});
+  // Each floor's average temperature: three across on a wide screen, one per row on a phone.
+  const averages = floors.map(({id, name}) => ({type: 'tile', entity: id, icon: 'mdi:home-thermometer-outline', name: name + ' average',
+    grid_options: {columns: 4, rows: 1}}));
   view.sections = [
     section([clHeading('Climate now', 'mdi:home-thermometer'), status], 2),
-    section([clHeading('Heating', 'mdi:water-boiler'), ...heating]),
+    section([clHeading('Heating', 'mdi:water-boiler'), ...(tank ? [waterTankCard(tank)] : []), ...heatingButtons]),
     // AC scenes right above the air conditioners they start, in one row.
     section([clHeading('AC scenes', 'mdi:play-box-outline'), ...scenes], 3),
     section([clHeading('Air conditioners', 'mdi:air-conditioner'), ...acTiles], 3),
+    section([clHeading('Floor temperatures', 'mdi:home-thermometer-outline'), ...averages], 3),
     section([clHeading('Thermostats', 'mdi:thermostat'), ...thermostats], 3),
     // Full width: room temperatures, and under them what each device was doing, one row each.
     section([clHeading('History', 'mdi:chart-timeline-variant'), historyCard, ...rest], 3)
   ].filter(item => item.cards.length > 1);
   view.max_columns = 3;
   return output;
+}
+
+// Runs inside a button-card template: a heating thermostat as a round dial, like Home Assistant's own,
+// with its floor's average temperature in the middle instead of its own probe. Self-contained.
+function dwellFloorThermostat(states, cfg) {
+  const esc = v => String(v).replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+  window.__dwellFloorStat = Object.assign(window.__dwellFloorStat || {}, {
+    hass: () => document.querySelector('home-assistant')?.hass,
+    mode(el) { this.hass()?.callService('climate', 'set_hvac_mode', {entity_id: el.dataset.entity, hvac_mode: el.dataset.to}); },
+    step(el) {
+      const hass = this.hass(), e = hass?.states?.[el.dataset.entity];
+      if (!e) return;
+      const step = Number(e.attributes.target_temp_step) || 1;
+      const now = Number(el.dataset.set) || Number(e.attributes.temperature) || 20;
+      const next = Math.min(Number(e.attributes.max_temp) || 35, Math.max(Number(e.attributes.min_temp) || 5, now + (el.dataset.dir === 'up' ? step : -step)));
+      el.closest('.ft').querySelectorAll('[data-dir]').forEach(b => { b.dataset.set = next; });
+      el.closest('.ft').querySelector('.sp').textContent = next + '°';
+      clearTimeout(this._t);
+      this._t = setTimeout(() => hass.callService('climate', 'set_temperature', {entity_id: el.dataset.entity, temperature: next}), 600);
+    },
+    info(el) { el.dispatchEvent(new CustomEvent('hass-more-info', {detail: {entityId: el.dataset.entity}, bubbles: true, composed: true})); }
+  });
+  const e = states[cfg.entity], a = states[cfg.average];
+  const gone = !e || ['unavailable', 'unknown'].includes(e.state);
+  const heating = !gone && e.state !== 'off';
+  const floor = Number(a?.state), own = Number(e?.attributes?.current_temperature), set = Number(e?.attributes?.temperature);
+  const name = cfg.name || e?.attributes?.friendly_name || cfg.entity;
+  const lo = Number(e?.attributes?.min_temp) || 5, hi = Number(e?.attributes?.max_temp) || 35;
+  // The dial: 270° from bottom-left to bottom-right, like Home Assistant's thermostat.
+  const R = 80, C = 100, SWEEP = 270, START = 135;
+  const frac = v => Math.min(1, Math.max(0, (v - lo) / (hi - lo || 1)));
+  const pt = f => { const ang = (START + SWEEP * f) * Math.PI / 180; return [C + R * Math.cos(ang), C + R * Math.sin(ang)]; };
+  const arc = (f0, f1) => { const [x0, y0] = pt(f0), [x1, y1] = pt(f1); return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${R} ${R} 0 ${SWEEP * (f1 - f0) > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  const warm = '#f0a36b';
+  const setF = Number.isFinite(set) ? frac(set) : null, nowF = Number.isFinite(floor) ? frac(floor) : null;
+  const [sx, sy] = setF === null ? [0, 0] : pt(setF), [nx, ny] = nowF === null ? [0, 0] : pt(nowF);
+  const action = gone ? 'Not available' : !heating ? 'Off' : Number.isFinite(floor) && Number.isFinite(set) && floor < set ? 'Heating' : 'Idle';
+  const btn = `all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.2);border:1px solid ${cfg.c.line};color:${cfg.c.text}`;
+  const icon = (n, size = 20) => `<ha-icon icon="${n}" style="--mdc-icon-size:${size}px;width:${size}px;height:${size}px;display:block"></ha-icon>`;
+  return `<div class="ft" style="display:grid;gap:6px;text-align:center;color:${cfg.c.text};opacity:${gone ? .55 : 1}">
+    <div style="display:flex;align-items:center;gap:10px;text-align:left">
+      <button style="all:unset;cursor:pointer;flex:1;min-width:0;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" data-entity="${cfg.entity}" onclick="event.stopPropagation();window.__dwellFloorStat.info(this)">${esc(name)}</button>
+      <button style="all:unset;cursor:pointer;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;${heating ? `color:${cfg.c.onText};background:rgba(213,167,76,.14);border:1px solid ${cfg.c.on}` : `color:${cfg.c.muted};background:rgba(0,0,0,.2);border:1px solid ${cfg.c.line}`}"
+        aria-label="${heating ? 'Turn heating off' : 'Turn heating on'}" data-entity="${cfg.entity}" data-to="${heating ? 'off' : 'heat'}" ${gone ? 'disabled' : ''} onclick="event.stopPropagation();window.__dwellFloorStat.mode(this)">${heating ? 'Heat' : 'Off'}</button>
+    </div>
+    <div style="position:relative;width:100%;max-width:240px;margin:0 auto">
+      <svg viewBox="0 0 200 190" style="width:100%;display:block" aria-hidden="true">
+        <path d="${arc(0, 1)}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="14" stroke-linecap="round"/>
+        ${setF !== null && heating ? `<path d="${arc(0, setF)}" fill="none" stroke="${warm}" stroke-opacity=".85" stroke-width="14" stroke-linecap="round"/>` : ''}
+        ${setF !== null ? `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="9" fill="${heating ? warm : cfg.c.muted}" stroke="#1b1f24" stroke-width="3"/>` : ''}
+        ${nowF !== null ? `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="4" fill="${cfg.c.text}"/>` : ''}
+      </svg>
+      <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:14px">
+        <div style="font-size:13px;color:${heating && action === 'Heating' ? warm : cfg.c.muted}">${action}</div>
+        <div style="font-size:42px;line-height:1.05;font-weight:600;letter-spacing:-1px;font-variant-numeric:tabular-nums">${Number.isFinite(floor) ? floor.toFixed(1) + '°' : '—'}</div>
+        <div style="font-size:12px;color:${cfg.c.muted}">${esc(cfg.label)}</div>
+        <div style="font-size:12px;color:${cfg.c.muted}">${Number.isFinite(own) ? 'Panel ' + own + '°' : ''}</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin-top:-18px">
+      <button style="${btn}" aria-label="Lower the setpoint" data-entity="${cfg.entity}" data-dir="down" data-set="${Number.isFinite(set) ? set : ''}" ${gone ? 'disabled' : ''} onclick="event.stopPropagation();window.__dwellFloorStat.step(this)">${icon('mdi:minus')}</button>
+      <div style="min-width:56px"><div style="font-size:11px;color:${cfg.c.muted}">Set</div><div class="sp" style="font-size:22px;font-weight:600;font-variant-numeric:tabular-nums">${Number.isFinite(set) ? set : '—'}°</div></div>
+      <button style="${btn}" aria-label="Raise the setpoint" data-entity="${cfg.entity}" data-dir="up" data-set="${Number.isFinite(set) ? set : ''}" ${gone ? 'disabled' : ''} onclick="event.stopPropagation();window.__dwellFloorStat.step(this)">${icon('mdi:plus')}</button>
+    </div></div>`;
+}
+
+// Heating thermostats (not air conditioners) on a floor with an average temperature sensor: which average
+// each one shows. Matched by floor (the thermostat's area), or set by hand as `floor_thermostats:`.
+export function floorThermostatMap(config = {}, hass = {}) {
+  const states = hass.states || {};
+  const byHand = {...(config.floor_thermostats && typeof config.floor_thermostats === 'object' ? config.floor_thermostats : {})};
+  // The editor's floors: each floor's thermostat reads that floor's temperature.
+  for (const f of Array.isArray(config.climate_floors) ? config.climate_floors : []) if (f?.thermostat && f?.temperature) byHand[f.thermostat] = f.temperature;
+  const averages = floorAverages(config, hass);
+  const levelOf = id => {
+    const text = `${id} ${states[id]?.attributes?.friendly_name || ''}`.toLowerCase();
+    if (/ground/.test(text)) return 0;
+    const m = text.match(/(\d+)\s*(?:st|nd|rd|th)?[\s_]*floor/);
+    return m ? Number(m[1]) : null;
+  };
+  const byLevel = Object.fromEntries(averages.map(id => [levelOf(id), id]).filter(([level]) => level !== null));
+  const map = {};
+  for (const [id, s] of Object.entries(states)) {
+    if (!id.startsWith('climate.')) continue;
+    if (byHand[id]) { if (states[byHand[id]]) map[id] = byHand[id]; continue; }
+    // Air conditioners keep their own reading: told apart by name, since some heating panels also
+    // list cooling modes.
+    const modes = s.attributes?.hvac_modes || [];
+    const named = `${id} ${s.attributes?.friendly_name || ''}`;
+    if (!modes.includes('heat') || /air[\s_-]*condition|\bac\b|_ac\b|\bsplit\b|\bhvac\b/i.test(named)) continue;
+    const entry = hass.entities?.[id];
+    const area = entry?.area_id || hass.devices?.[entry?.device_id]?.area_id;
+    const floorId = hass.areas?.[area]?.floor_id;
+    const level = floorId ? hass.floors?.[floorId]?.level : null;
+    if (level !== null && level !== undefined && byLevel[level]) map[id] = byLevel[level];
+  }
+  return map;
+}
+
+// Every tile or thermostat card for a mapped heating thermostat becomes the floor thermostat card.
+export function useFloorThermostats(output, config = {}, hass = {}) {
+  const map = floorThermostatMap(config, hass);
+  if (!Object.keys(map).length) return output;
+  const states = hass.states || {};
+  const named = Object.fromEntries((Array.isArray(config.climate_floors) ? config.climate_floors : []).filter(f => f?.temperature && f?.name).map(f => [f.temperature, f.name]));
+  const label = id => {
+    if (named[id]) return named[id];
+    const name = (states[id]?.attributes?.friendly_name || id).replace(/\s*average temperature$/i, '');
+    return name.charAt(0).toUpperCase() + name.slice(1) + ' average';
+  };
+  const visit = node => {
+    if (Array.isArray(node)) { node.forEach(visit); return; }
+    if (!node || typeof node !== 'object') return;
+    if (['tile', 'thermostat'].includes(node.type) && map[node.entity]) {
+      const entity = node.entity, layout = node.grid_options, name = node.name;
+      const cfg = {entity, average: map[entity], label: label(map[entity]), name: typeof name === 'string' && !name.includes('__DWELLDECK') ? name : null,
+        c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText}};
+      for (const key of Object.keys(node)) delete node[key];
+      Object.assign(node, {
+        type: 'custom:button-card', entity, show_name: false, show_icon: false, show_state: false, show_label: false,
+        tap_action: {action: 'none'}, hold_action: {action: 'more-info'}, triggers_update: [entity, map[entity]], variables: {dwell_static: true},
+        custom_fields: {ft: touchSafe(`(${dwellFloorThermostat.toString()})(states, ${JSON.stringify(cfg)})`)},
+        styles: {
+          card: [{padding: '14px'}, {'border-radius': '18px'}, {background: `linear-gradient(135deg,${CL_C.surface},${CL_C.card})`}, {border: `1px solid ${CL_C.line}`}, {'box-shadow': 'none'}, {cursor: 'default'}],
+          grid: [{'grid-template-areas': '"ft"'}, {'grid-template-columns': '1fr'}],
+          custom_fields: {ft: [{width: '100%'}, {'pointer-events': 'auto'}]}
+        },
+        grid_options: layout ? {...layout, rows: 'auto'} : {columns: 12, rows: 'auto'}
+      });
+      return;
+    }
+    for (const value of Object.values(node)) visit(value);
+  };
+  visit(output);
+  return output;
+}
+
+// Runs inside a button-card template: the water tank heater — reheating or not, time left on the
+// reheat, whether the boiler is running, and one button to start or stop it. Self-contained.
+function dwellWaterTank(states, cfg) {
+  window.__dwellTank = Object.assign(window.__dwellTank || {}, {
+    hass: () => document.querySelector('home-assistant')?.hass,
+    toggle(el) {
+      const id = el.dataset.entity, domain = id.split('.')[0];
+      this.hass()?.callService(domain === 'input_boolean' ? 'input_boolean' : 'homeassistant', el.dataset.on === '1' ? 'turn_off' : 'turn_on', {entity_id: id});
+    },
+    info(el) { el.dispatchEvent(new CustomEvent('hass-more-info', {detail: {entityId: el.dataset.entity}, bubbles: true, composed: true})); }
+  });
+  const e = states[cfg.entity];
+  const gone = !e || ['unavailable', 'unknown'].includes(e.state);
+  const on = !gone && e.state === 'on';
+  const since = e ? new Date(e.last_changed) : null;
+  const time = t => t.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  const left = on && since ? Math.max(0, Math.ceil((since.getTime() + cfg.minutes * 60000 - Date.now()) / 60000)) : 0;
+  const done = on ? Math.min(1, 1 - left / cfg.minutes) : 0;
+  const boiler = cfg.boiler && states[cfg.boiler]?.state === 'on';
+  const line = gone ? 'Not available'
+    : on ? `Reheating since ${time(since)} · ${left ? left + ' min left' : 'finishing'}`
+    : since ? `Off since ${time(since)}` : 'Off';
+  const icon = (n, s = 22) => `<ha-icon icon="${n}" style="--mdc-icon-size:${s}px;width:${s}px;height:${s}px;display:block"></ha-icon>`;
+  return `<div style="display:grid;gap:12px;text-align:left;color:${cfg.c.text}">
+    <div style="display:flex;align-items:center;gap:12px">
+      <span style="display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:${on ? 'rgba(240,163,107,.16)' : 'rgba(0,0,0,.2)'};color:${on ? '#f0a36b' : cfg.c.muted}">${icon(on ? 'mdi:water-boiler' : 'mdi:water-boiler-off')}</span>
+      <button style="all:unset;cursor:pointer;flex:1;min-width:0" data-entity="${cfg.entity}" onclick="event.stopPropagation();window.__dwellTank.info(this)">
+        <div style="font-size:16px;font-weight:600">${cfg.name}</div>
+        <div style="font-size:13px;color:${on ? cfg.c.onText : cfg.c.muted};margin-top:2px">${line}</div></button>
+      <button style="all:unset;box-sizing:border-box;cursor:pointer;height:40px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:600;${on ? `color:${cfg.c.text};background:rgba(255,255,255,.05);border:1px solid ${cfg.c.line}` : `color:#1b1f24;background:#f0a36b;border:1px solid #f0a36b`}"
+        aria-label="${on ? 'Stop reheating the water tank' : 'Reheat the water tank now'}" data-entity="${cfg.entity}" data-on="${on ? 1 : 0}" ${gone ? 'disabled' : ''} onclick="event.stopPropagation();window.__dwellTank.toggle(this)">${on ? 'Stop' : 'Reheat now'}</button>
+    </div>
+    ${on ? `<div style="height:6px;border-radius:3px;background:rgba(0,0,0,.25);overflow:hidden"><div style="height:100%;width:${(done * 100).toFixed(0)}%;background:#f0a36b;border-radius:3px"></div></div>` : ''}
+    ${cfg.boiler ? `<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:${boiler ? cfg.c.onText : cfg.c.muted}">${icon('mdi:fire', 16)}${boiler ? 'Boiler running' : 'Boiler off'}</div>` : ''}
+  </div>`;
+}
+
+// The water tank heater (an input_boolean or switch named like "water tank" or "water heater", or set
+// as `water_tank:`), and the boiler beside it (named like "boiler" or "chaudière").
+export function waterTankSetup(config = {}, hass = {}, candidates = null) {
+  const states = hass.states || {};
+  const ids = candidates || Object.keys(states).filter(id => /^(input_boolean|switch)\./.test(id));
+  const text = id => `${id} ${states[id]?.attributes?.friendly_name || ''}`;
+  const tank = (config.water_tank && states[config.water_tank] ? config.water_tank : null)
+    || ids.find(id => /water[\s_]*tank|water[\s_]*heater|geyser|chauffe[\s_-]*eau/i.test(text(id)));
+  if (!tank) return null;
+  const boiler = config.water_tank_boiler && states[config.water_tank_boiler] ? config.water_tank_boiler
+    : ids.find(id => id !== tank && /boiler|chedier|chaudi/i.test(text(id))) || null;
+  const minutes = Number(config.water_tank_minutes) > 0 ? Number(config.water_tank_minutes) : 60;
+  const name = (states[tank]?.attributes?.friendly_name || 'Water tank').replace(/\s*re-?heat$/i, '') || 'Water tank';
+  return {entity: tank, boiler, minutes, name};
+}
+
+export function waterTankCard(setup) {
+  const cfg = {...setup, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText}};
+  return {
+    type: 'custom:button-card', entity: setup.entity, show_name: false, show_icon: false, show_state: false, show_label: false,
+    tap_action: {action: 'none'}, hold_action: {action: 'more-info'}, triggers_update: [setup.entity, ...(setup.boiler ? [setup.boiler] : [])], variables: {dwell_static: true},
+    // Redraw each minute while reheating, so the time left counts down.
+    update_timer: 60,
+    custom_fields: {tank: touchSafe(`(${dwellWaterTank.toString()})(states, ${JSON.stringify(cfg)})`)},
+    styles: {
+      card: [{padding: '16px'}, {'border-radius': '20px'}, {background: `linear-gradient(135deg,${CL_C.surface},${CL_C.card})`}, {border: `1px solid ${CL_C.line}`}, {'box-shadow': 'none'}, {cursor: 'default'}],
+      grid: [{'grid-template-areas': '"tank"'}, {'grid-template-columns': '1fr'}],
+      custom_fields: {tank: [{width: '100%'}, {'pointer-events': 'auto'}]}
+    },
+    grid_options: {columns: 12, rows: 'auto'}
+  };
 }
