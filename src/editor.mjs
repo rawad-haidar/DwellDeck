@@ -8,7 +8,9 @@ import {detectionSensors, snapshotAutomation, cleanupAutomation, SNAPSHOT_DIR, S
 import {SLOTS, ROOM_TEMPLATES} from './data.mjs';
 import {guardAutomation, GUARD_ID} from './guard.mjs';
 import {gensetSetup} from './genset.mjs';
-import {KID_TABS, kidTabs, tabTarget, tabChoices, targetEntities} from './kids.mjs';
+import {floorAverages, floorThermostatMap} from './climate.mjs';
+import {cardOverrideChoices} from './overrides.mjs';
+import {KID_TABS, kidTabs, tabChoices, levelsOf, resolvedKids} from './kids.mjs';
 
 export class DwellDeckOriginalEditor extends HTMLElement {
   constructor(){super();this.attachShadow({mode:'open'});}
@@ -17,7 +19,7 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     if(JSON.stringify(this.config)===JSON.stringify(config))return;
     this.config=clone(config);this.render();
   }
-  set hass(hass){const first=!this._hass;this._hass=hass;if(first)this.renderGenerator();this.shadowRoot.querySelectorAll('ha-form').forEach(f=>{f.hass=hass;});this.renderDependencies();
+  set hass(hass){const first=!this._hass;this._hass=hass;if(first){this.renderGenerator();this.renderClimateFloors();this.renderCardEntities();}this.shadowRoot.querySelectorAll('ha-form').forEach(f=>{f.hass=hass;});this.renderDependencies();
     // The energy fields show what is found, which needs Home Assistant's states: fill them once these arrive.
     if(this._energyForm&&!this._energyFilled&&!this.config.energy&&Object.keys(hass?.states||{}).length){this._energyFilled=true;this._energyForm.data=energyEditorValues(this.config,hass);}}
   change(config){
@@ -75,56 +77,198 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     const config={...this.config};delete config.kids;
     return strategy.generate(config,this._hass);
   }
-  // One tab's dropdown: its cards grouped under their headings. Ticking a card shares it; its own
-  // dropdown then lists what is on it, all ticked, to leave some out. Nothing ticked: the whole tab.
-  tabPicker(user,label,choices,target,onChange,whenEmpty='everything on this tab'){
-    const box=document.createElement('details');box.className='tab-access';
-    const summary=document.createElement('summary');box.append(summary);
-    if(!choices.length){
-      box.append(this.form([{name:'pick',selector:{target:{}}}],{pick:target||{}},value=>{
-        const t=value.pick||{};const keep=Object.fromEntries(['area_id','device_id','entity_id'].map(k=>[k,[].concat(t[k]||[])]).filter(([,v])=>v.length));
-        onChange(Object.keys(keep).length?keep:null);
-      },{pick:`What ${user.name} sees on ${label} (empty: everything)`}));
-      summary.textContent=`${label}`;return box;
-    }
-    const given=target?targetEntities(target,this._hass):new Set();
-    const chosen=new Set(target?.cards?.length?choices.filter(c=>target.cards.includes(c.key)||target.cards.includes(c.before)).map(c=>c.key)
-      :target?choices.filter(c=>c.refs.every(id=>given.has(id))).map(c=>c.key):[]);
-    const allowed=new Set(target?.cards?.length?(target.entity_id||[]):choices.filter(c=>chosen.has(c.key)).flatMap(c=>c.refs));
-    const name=id=>this._hass?.states?.[id]?.attributes?.friendly_name||id;
-    const count=()=>{summary.textContent=`${label}: ${chosen.size?`${chosen.size} of ${choices.length} cards`:whenEmpty}`;};
-    const emit=()=>{
-      count();
-      const picked=choices.filter(c=>chosen.has(c.key));
-      if(!picked.length){onChange(null);return;}
-      onChange({cards:picked.map(c=>c.key),entity_id:[...new Set(picked.flatMap(c=>c.refs).filter(id=>allowed.has(id)))].sort()});
-    };
-    const groups=new Map();for(const choice of choices){const g=choice.heading||label;if(!groups.has(g))groups.set(g,[]);groups.get(g).push(choice);}
-    for(const [heading,items] of groups){
-      const group=groups.size>1?document.createElement('details'):box;
-      if(group!==box){const gs=document.createElement('summary');gs.textContent=heading;group.append(gs);box.append(group);}
-      for(const choice of items){
-        const row=document.createElement('div');row.className='card-access';
-        const tick=document.createElement('label');const box1=document.createElement('input');box1.type='checkbox';box1.checked=chosen.has(choice.key);
-        tick.append(box1,document.createTextNode(` ${choice.label.startsWith(heading+' · ')?choice.label.slice(heading.length+3):choice.label}`));row.append(tick);
-        const inner=document.createElement('details');const innerSummary=document.createElement('summary');inner.append(innerSummary);
-        const innerCount=()=>{const n=choice.refs.filter(id=>allowed.has(id)).length;innerSummary.textContent=`Items on this card: ${n} of ${choice.refs.length}`;};
-        for(const id of [...choice.refs].sort((a,b)=>name(a).localeCompare(name(b)))){
-          const item=document.createElement('label');item.className='item-access';const cb=document.createElement('input');cb.type='checkbox';cb.checked=allowed.has(id);
-          cb.onchange=()=>{if(cb.checked)allowed.add(id);else allowed.delete(id);innerCount();emit();};
-          item.append(cb,document.createTextNode(` ${name(id)}`));inner.append(item);
-        }
-        innerCount();inner.hidden=!box1.checked||choice.refs.length<2;
-        box1.onchange=()=>{
-          if(box1.checked){chosen.add(choice.key);for(const id of choice.refs)allowed.add(id);
-            inner.querySelectorAll('input').forEach(cb=>{cb.checked=true;});}
-          else chosen.delete(choice.key);
-          inner.hidden=!box1.checked||choice.refs.length<2;innerCount();emit();
-        };
-        row.append(inner);group.append(row);
+  renderClimateFloors(){
+    const box=this._climateBox;if(!box)return;
+    const hass=this._hass||{};const own=Array.isArray(this.config.climate_floors)?this.config.climate_floors:[];
+    // What is found when nothing was picked: the floor average sensors and the thermostat on each floor.
+    const found=floorAverages({},hass),map=floorThermostatMap({},hass);
+    const thermostatOf=id=>Object.keys(map).find(t=>map[t]===id)||'';
+    const floors=[0,1,2].map(i=>own[i]||{name:'',temperature:found[i]||'',thermostat:found[i]?thermostatOf(found[i]):''});
+    const details=document.createElement('details');details.open=!!this._climateOpen;details.addEventListener('toggle',()=>{this._climateOpen=details.open;});
+    const summary=document.createElement('summary');summary.textContent='Climate · floor temperatures';details.append(summary);
+    const help=document.createElement('p');help.textContent='Pick each floor’s temperature (an average sensor, a room sensor or an air conditioner) and the thermostat that heats it. That thermostat’s dial then shows the floor temperature instead of its own probe, and Climate now lists each floor. Leave a floor empty if you don’t have it.';details.append(help);
+    const words=['Ground floor','1st floor','2nd floor'];
+    const schema=[],data={},labels={};
+    floors.forEach((f,i)=>{
+      const k=`f${i}`;
+      schema.push({name:`${k}_name`,selector:{text:{}}},{name:`${k}_temperature`,selector:{entity:{filter:[{domain:'sensor',device_class:'temperature'},{domain:'climate'}]}}},{name:`${k}_thermostat`,selector:{entity:{filter:{domain:'climate'}}}});
+      data[`${k}_name`]=f.name||'';if(f.temperature)data[`${k}_temperature`]=f.temperature;if(f.thermostat)data[`${k}_thermostat`]=f.thermostat;
+      labels[`${k}_name`]=`${words[i]}: name (empty: from the sensor)`;labels[`${k}_temperature`]=`${words[i]}: temperature`;labels[`${k}_thermostat`]=`${words[i]}: thermostat that shows it`;
+    });
+    details.append(this.form(schema,data,value=>{
+      const list=[0,1,2].map(i=>({name:(value[`f${i}_name`]||'').trim(),temperature:value[`f${i}_temperature`]||'',thermostat:value[`f${i}_thermostat`]||''}))
+        .map(f=>Object.fromEntries(Object.entries(f).filter(([,v])=>v))).filter(f=>f.temperature);
+      const next={...this.config};if(list.length)next.climate_floors=list;else delete next.climate_floors;this.change(next);
+    },labels));
+    box.replaceChildren(details);
+  }
+  // Every card on every tab, with the entities it reads: change one for another, or leave one out.
+  // Saved as card_entities, applied after the dashboard is built, so automatic discovery keeps it.
+  async renderCardEntities(){
+    const box=this._cardsBox;if(!box||!this._hass?.states)return;
+    const details=document.createElement('details');details.open=!!this._cardsOpen;
+    const summary=document.createElement('summary');summary.textContent='Card entities · what each card reads';details.append(summary);
+    const help=document.createElement('p');help.textContent='Open a tab, then a card, to see the entities it reads. Pick another entity to read that one instead, or clear it to leave it out of the card. Your choices stay when rooms and devices are discovered again.';details.append(help);
+    const list=document.createElement('div');details.append(list);box.replaceChildren(details);
+    const fill=async()=>{
+      list.textContent='Reading the dashboard…';
+      const strategy=customElements.get('ll-strategy-dashboard-dwelldeck-original');
+      const config={...this.config};delete config.kids;delete config.card_entities;
+      let full;try{full=await strategy.generate(config,this._hass);}catch(error){list.textContent=`The dashboard could not be read: ${error.message||error}`;return;}
+      list.replaceChildren();
+      const name=id=>this._hass.states?.[id]?.attributes?.friendly_name||id;
+      for(const [tab,label] of KID_TABS){
+        const cards=cardOverrideChoices(full,tab,this._hass);if(!cards.length)continue;
+        const tabBox=document.createElement('details');const ts=document.createElement('summary');
+        const changed=cards.filter(c=>this.config.card_entities?.[`${tab}|${c.key}`]).length;
+        ts.textContent=`${label} · ${cards.length} cards${changed?` · ${changed} changed`:''}`;tabBox.append(ts);
+        tabBox.addEventListener('toggle',()=>{
+          if(!tabBox.open||tabBox.dataset.filled)return;tabBox.dataset.filled='1';
+          for(const card of cards){
+            const id=`${tab}|${card.key}`,now=this.config.card_entities?.[id]||{};
+            const cb=document.createElement('details');const cs=document.createElement('summary');
+            cs.textContent=`${card.label}${Object.keys(now).length?' · changed':''}`;cb.append(cs);
+            cb.addEventListener('toggle',()=>{
+              if(!cb.open||cb.dataset.filled)return;cb.dataset.filled='1';
+              const schema=card.refs.map((ref,i)=>({name:`e${i}`,selector:{entity:{filter:{domain:ref.split('.')[0]}}}}));
+              const data=Object.fromEntries(card.refs.map((ref,i)=>[`e${i}`,ref in now?now[ref]||undefined:ref]).filter(([,v])=>v));
+              const labels=Object.fromEntries(card.refs.map((ref,i)=>[`e${i}`,`Reads ${name(ref)}`]));
+              cb.append(this.form(schema,data,value=>{
+                const swap={};card.refs.forEach((ref,i)=>{const v=value[`e${i}`]||null;if(v!==ref)swap[ref]=v;});
+                const all={...(this.config.card_entities||{})};if(Object.keys(swap).length)all[id]=swap;else delete all[id];
+                const next={...this.config};if(Object.keys(all).length)next.card_entities=all;else delete next.card_entities;this.change(next);
+                cs.textContent=`${card.label}${Object.keys(swap).length?' · changed':''}`;
+              },labels));
+              const reset=document.createElement('button');reset.type='button';reset.textContent='Back to what was found';
+              reset.onclick=()=>{const all={...(this.config.card_entities||{})};delete all[id];const next={...this.config};if(Object.keys(all).length)next.card_entities=all;else delete next.card_entities;this.change(next);cb.dataset.filled='';cb.replaceChildren(cs);cs.textContent=card.label;cb.open=false;};
+              cb.append(reset);
+            });
+            tabBox.append(cb);
+          }
+        });
+        list.append(tabBox);
       }
-    }
-    count();return box;
+    };
+    // Built only when opened: it reads the whole dashboard.
+    details.addEventListener('toggle',()=>{this._cardsOpen=details.open;if(details.open&&!details.dataset.filled){details.dataset.filled='1';fill();}});
+    if(details.open){details.dataset.filled='1';fill();}
+  }
+  // The permission board, like an access matrix: each person is put on a level from a dropdown, and
+  // one table says what each level sees: a row per tab, and under it a row per card. Admins always
+  // see everything.
+  renderBoard(container,users,choicesFor){
+    const board=document.createElement('div');board.className='pm';container.append(board);
+    const same=(kid,user)=>kid.user===user.id||String(kid.user).toLowerCase()===String(user.name).toLowerCase();
+    const levels=()=>levelsOf(this.config).map(level=>({...level}));
+    const saveLevels=list=>{const next={...this.config,levels:list};this.change(next);};
+    const open=this._boardOpen||(this._boardOpen=new Set());
+    const draw=()=>{
+      board.replaceChildren();
+      const L=levels();
+      // 1. People: a level each.
+      const people=document.createElement('div');people.className='pm-people';
+      const ph=document.createElement('h4');ph.textContent='People';people.append(ph);
+      for(const user of users){
+        const row=document.createElement('label');row.className='pm-person';
+        const name=document.createElement('span');name.textContent=user.name;
+        const select=document.createElement('select');select.setAttribute('aria-label',`Level for ${user.name}`);
+        const entry=(this.config.kids||[]).find(kid=>same(kid,user));
+        const options=[['','Full dashboard'],...L.map(level=>[level.key,level.name])];
+        if(entry&&!entry.level)options.push(['__own','Own choices (set before levels)']);
+        for(const [value,label] of options){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
+        select.value=entry?(entry.level||'__own'):'';
+        select.onchange=()=>{
+          if(select.value==='__own')return;
+          const others=(this.config.kids||[]).filter(kid=>!same(kid,user));
+          const kids=select.value?[...others,{user:user.id,name:user.name,level:select.value}]:others;
+          const next={...this.config};if(!next.levels)next.levels=L;if(kids.length)next.kids=kids;else delete next.kids;this.change(next);
+        };
+        row.append(name,select);people.append(row);
+      }
+      if(!users.length){const none=document.createElement('p');none.textContent='No non-administrator users yet. Add one in Settings → People, with Administrator turned off.';people.append(none);}
+      board.append(people);
+      // 2. Levels: rename, add, remove.
+      const names=document.createElement('div');names.className='pm-levels';
+      const lh=document.createElement('h4');lh.textContent='Levels';names.append(lh);
+      L.forEach((level,index)=>{
+        const row=document.createElement('div');row.className='pm-level';
+        const input=document.createElement('input');input.value=level.name;input.setAttribute('aria-label',`Name of level ${index+1}`);
+        input.onchange=()=>{const list=levels();list[index]={...list[index],name:input.value.trim()||list[index].name};saveLevels(list);draw();};
+        const used=(this.config.kids||[]).filter(kid=>kid.level===level.key).length;
+        const count=document.createElement('span');count.className='pm-count';count.textContent=used?`${used} ${used===1?'person':'people'}`:'nobody yet';
+        const remove=document.createElement('button');remove.type='button';remove.className='pm-small';remove.textContent='Remove';
+        remove.setAttribute('aria-label',`Remove the ${level.name} level`);remove.disabled=L.length<2;
+        remove.onclick=()=>{
+          if(used&&!confirm(`${used} ${used===1?'person is':'people are'} on ${level.name}. They will see the full dashboard. Remove it?`))return;
+          const next={...this.config,levels:levels().filter(item=>item.key!==level.key)};
+          const kids=(next.kids||[]).filter(kid=>kid.level!==level.key);if(kids.length)next.kids=kids;else delete next.kids;
+          this.change(next);draw();
+        };
+        row.append(input,count,remove);names.append(row);
+      });
+      const add=document.createElement('button');add.type='button';add.className='pm-small';add.textContent='+ Add level';
+      add.onclick=()=>{const list=levels();let n=list.length+1,key=`level_${n}`;while(list.some(l=>l.key===key))key=`level_${++n}`;list.push({key,name:`Level ${n}`});saveLevels(list);draw();};
+      names.append(add);board.append(names);
+      // 3. The matrix: what each level sees.
+      const mh=document.createElement('h4');mh.textContent='What each level sees';board.append(mh);
+      const tip=document.createElement('p');tip.className='pm-tip';
+      tip.textContent='Tick a tab to give it. Open a tab (▸) to pick its cards: with no card ticked the level gets the whole tab, with some ticked only those. Admins always see everything.';
+      board.append(tip);
+      const wrap=document.createElement('div');wrap.className='pm-wrap';const table=document.createElement('table');wrap.append(table);board.append(wrap);
+      const head=document.createElement('tr');
+      for(const text of ['Tab / card','Admin',...L.map(l=>l.name)]){const th=document.createElement('th');th.textContent=text;head.append(th);}
+      table.append(head);
+      const target=(level,tab)=>level.access?.[tab]?.cards||[];
+      const setLevel=(key,mutate)=>{const list=levels();const i=list.findIndex(l=>l.key===key);mutate(list[i]);
+        if(!list[i].tabs?.length)delete list[i].tabs;if(list[i].access&&!Object.keys(list[i].access).length)delete list[i].access;saveLevels(list);
+        // Redrawn from what was saved, so ticks and counts always match it; the table keeps its scroll.
+        const at=board.querySelector('.pm-wrap');const top=at?.scrollTop||0,left=at?.scrollLeft||0;draw();
+        const again=board.querySelector('.pm-wrap');if(again){again.scrollTop=top;again.scrollLeft=left;}};
+      const box=(checked,label,onchange)=>{const td=document.createElement('td');const cb=document.createElement('input');cb.type='checkbox';cb.checked=checked;cb.setAttribute('aria-label',label);cb.onchange=()=>onchange(cb.checked);td.append(cb);return td;};
+      const admin=()=>{const td=document.createElement('td');td.className='pm-admin';td.textContent='✓';return td;};
+      for(const [tab,label] of KID_TABS){
+        const choices=choicesFor(tab);
+        const row=document.createElement('tr');row.className='pm-tab';
+        const first=document.createElement('td');
+        const toggle=document.createElement('button');toggle.type='button';toggle.className='pm-open';
+        toggle.textContent=`${open.has(tab)?'▾':'▸'} ${label}`;toggle.setAttribute('aria-expanded',String(open.has(tab)));
+        toggle.disabled=!choices.length;
+        toggle.onclick=()=>{if(open.has(tab))open.delete(tab);else open.add(tab);draw();};
+        const n=document.createElement('span');n.className='pm-count';n.textContent=choices.length?` ${choices.length} cards`:'';
+        first.append(toggle,n);row.append(first,admin());
+        for(const level of L){
+          const has=(level.tabs||[]).includes(tab),picked=target(level,tab).length;
+          const td=box(has,`${level.name} sees ${label}`,on=>setLevel(level.key,item=>{
+            item.tabs=[...new Set(item.tabs||[])];
+            if(on)item.tabs.push(tab);else{item.tabs=item.tabs.filter(t=>t!==tab);if(item.access){item.access={...item.access};delete item.access[tab];}}
+          }));
+          if(has){const note=document.createElement('span');note.className='pm-count';note.textContent=picked?`${picked}/${choices.length}`:'all';td.append(note);}
+          row.append(td);
+        }
+        table.append(row);
+        if(!open.has(tab))continue;
+        let heading=null;
+        for(const choice of choices){
+          if(choice.heading&&choice.heading!==heading){heading=choice.heading;const h=document.createElement('tr');h.className='pm-group';const td=document.createElement('td');td.colSpan=L.length+2;td.textContent=heading;h.append(td);table.append(h);}
+          const card=document.createElement('tr');card.className='pm-card';
+          const name=document.createElement('td');name.textContent=choice.label.startsWith((choice.heading||'')+' · ')?choice.label.slice(choice.heading.length+3):choice.label;
+          card.append(name,admin());
+          for(const level of L){
+            const cards=target(level,tab);
+            card.append(box(cards.includes(choice.key)||cards.includes(choice.before),`${level.name} sees ${choice.label}`,on=>setLevel(level.key,item=>{
+              const now=new Set((item.access?.[tab]?.cards||[]).filter(k=>choices.some(c=>c.key===k||c.before===k)).map(k=>choices.find(c=>c.key===k||c.before===k).key));
+              if(on)now.add(choice.key);else now.delete(choice.key);
+              item.tabs=[...new Set([...(item.tabs||[]),...(on?[tab]:[])])];
+              item.access={...(item.access||{})};
+              if(now.size){const keep=choices.filter(c=>now.has(c.key));item.access[tab]={cards:keep.map(c=>c.key),entity_id:[...new Set(keep.flatMap(c=>c.refs))].sort()};}
+              else delete item.access[tab];
+            })));
+          }
+          table.append(card);
+        }
+      }
+    };
+    draw();
   }
   async renderLimitedUsers(container){
     let users;
@@ -136,37 +280,7 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     const full=await this.fullDashboard().catch(()=>null);
     const choicesFor=tab=>tabChoices(full?.views?.find(view=>view.path===tab),this._hass);
     if(!limitedUsers.length){container.textContent='No non-administrator users yet. Add one in Settings \u2192 People, with Administrator turned off.';return;}
-    for(const user of limitedUsers){
-      const entry=(this.config.kids||[]).find(kid=>kid.user===user.id||String(kid.user).toLowerCase()===String(user.name).toLowerCase());
-      // Tabs first; each ticked tab gets a dropdown of its cards, and each ticked card one of its items.
-      const holder=document.createElement('div');container.append(holder);
-      const mineNow=()=>(this.config.kids||[]).find(kid=>kid.user===user.id||String(kid.user).toLowerCase()===String(user.name).toLowerCase());
-      const write=(tabs,access)=>{
-        const others=(this.config.kids||[]).filter(kid=>kid!==mineNow());
-        const mine={user:user.id,name:user.name,tabs};if(Object.keys(access).length)mine.access=access;
-        const kids=tabs.length?[...others,mine]:others;
-        const next={...this.config};if(kids.length)next.kids=kids;else delete next.kids;
-        this.change(next);
-      };
-      const draw=()=>{
-        const current=mineNow();
-        const tabs=kidTabs(current);
-        const tabsForm=this.form([{name:'tabs',selector:{select:{multiple:true,mode:'list',options:KID_TABS.map(([value,label])=>({value,label}))}}}],{tabs},value=>{
-          const cur=mineNow(),nextTabs=value.tabs||[];
-          const access={};for(const tab of nextTabs){const target=tabTarget(cur,tab);if(target)access[tab]=Object.fromEntries(Object.entries(target).filter(([,v])=>v?.length));}
-          write(nextTabs,access);
-          if(nextTabs.join()!==tabs.join())draw();
-        },{tabs:`${user.name}: tabs they can see`});
-        const pickers=KID_TABS.filter(([tab])=>tabs.includes(tab)).map(([tab,label])=>this.tabPicker(user,label,choicesFor(tab),tabTarget(current,tab),access=>{
-          const cur=mineNow();const all={};
-          for(const t of kidTabs(cur)){const target=tabTarget(cur,t);if(target)all[t]=Object.fromEntries(Object.entries(target).filter(([,v])=>v?.length));}
-          if(access)all[tab]=access;else delete all[tab];
-          write(kidTabs(cur),all);
-        },tab==='home'&&tabs.length>1?'only what the other tabs give':'everything on this tab'));
-        holder.replaceChildren(tabsForm,...pickers);
-      };
-      draw();
-    }
+    this.renderBoard(container,limitedUsers,choicesFor);
     // Hiding is not blocking: the guard automation undoes what a limited user changes outside their rooms.
     const guardTitle=document.createElement('h3');guardTitle.textContent='Protection';
     const guardHelp=document.createElement('p');guardHelp.textContent='Home Assistant lets every signed-in user control every device; the page above only hides things. Protection adds an automation, \u201cDwellDeck \u00b7 Guard\u201d, that sets back anything a limited user changes outside their rooms (switches such as the boiler and pool filter, valves, other rooms\u2019 air conditioners, curtains, locks, automations) and leaves you a notification. Their own rooms\u2019 lights, TVs and air conditioners are not touched.';
@@ -179,7 +293,7 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     save.onclick=async()=>{
       save.disabled=true;status.textContent='Saving the guard automation\u2026';
       try{
-        const kids=(this.config.kids||[]).filter(kid=>kidTabs(kid).length);
+        const kids=resolvedKids(this.config).filter(kid=>kidTabs(kid).length);
         if(!kids.length){
           await this._hass.callApi('DELETE',`config/automation/config/${GUARD_ID}`).catch(()=>{});
           const next={...this.config};delete next.guard;this.change(next);
@@ -358,6 +472,10 @@ export class DwellDeckOriginalEditor extends HTMLElement {
       this.change(config);
     }, {power_points: 'Power graph: a point', generator_points: 'Generator graph: a point', generator_lines: 'Generator history: a line under each run'}));
     this.shadowRoot.append(graphs);
+    // Climate: the three floors' temperatures, and which thermostat (the Nature panels) shows each one.
+    this._climateBox=document.createElement('div');this.shadowRoot.append(this._climateBox);this.renderClimateFloors();
+    // Card entities: which entity each card reads, kept through automatic discovery.
+    this._cardsBox=document.createElement('div');this.shadowRoot.append(this._cardsBox);this.renderCardEntities();
     // Generator: only for homes that have one (found by its sensors, or set by hand). Filled once
     // Home Assistant's states arrive.
     this._generatorBox=document.createElement('div');this.shadowRoot.append(this._generatorBox);this.renderGenerator();
@@ -402,8 +520,8 @@ export class DwellDeckOriginalEditor extends HTMLElement {
     });
     const add=document.createElement('button');add.textContent='+ Add room';add.onclick=()=>{this.change({...this.config,extra_rooms:[...(this.config.extra_rooms||[]),{name:'New room',entities:[]}]});this.render();};roomDetails.append(add);
     this.shadowRoot.append(roomDetails);
-    const limited=document.createElement('details');const limitedTitle=document.createElement('summary');limitedTitle.textContent='Limited users';limited.append(limitedTitle);
-    const limitedHelp=document.createElement('p');limitedHelp.textContent='Your non-administrator users are listed here. Tick the tabs someone can see. Each ticked tab opens a dropdown of its cards, grouped under their headings: tick the cards they can see, then open a ticked card to leave some of its items out. Tick no card for everything on that tab. Rooms picked for the Rooms tab are also the only rooms on their Home and Lights pages. Leave the tabs empty for the full dashboard. Protection below sets back changes to anything not picked for them. This limits what DwellDeck shows, not what Home Assistant allows: also set your other dashboards to Admin only (Settings \u2192 Dashboards).';limited.append(limitedHelp);
+    const limited=document.createElement('details');const limitedTitle=document.createElement('summary');limitedTitle.textContent='Permissions \u00b7 who sees what';limited.append(limitedTitle);
+    const limitedHelp=document.createElement('p');limitedHelp.textContent='Put each non-administrator on a level (Family, Kids, Guest \u2013 rename them as you like), then tick what each level sees: a tab, or only some of its cards. A person on Full dashboard sees everything. Protection below sets back changes to anything their level was not given. This limits what DwellDeck shows; Home Assistant itself still lets every user control every device, which is what Protection is for.';limited.append(limitedHelp);
     const limitedList=document.createElement('div');limitedList.textContent='Loading users\u2026';limited.append(limitedList);
     if((this.config.kids||[]).length)limited.open=true;
     this.renderLimitedUsers(limitedList);
@@ -414,6 +532,6 @@ export class DwellDeckOriginalEditor extends HTMLElement {
       const domainSlots=SLOTS.filter(s=>s.domain===domain);const labels=Object.fromEntries(domainSlots.map(s=>[s.key,s.label]));
       details.append(this.form(domainSlots.map(s=>({name:s.key,selector:{entity:{filter:{domain:s.domain}}}})),Object.fromEntries(domainSlots.filter(s=>this.config.entities?.[s.key]!==undefined).map(s=>[s.key,this.config.entities[s.key]])),value=>this.change({...this.config,entities:{...this.config.entities,...value}}),labels));this.shadowRoot.append(details);
     }
-    const style=document.createElement('style');style.textContent=':host{display:block}p{line-height:1.6;color:var(--secondary-text-color)}section,details{padding:18px;margin:12px 0;border:1px solid rgba(139,185,216,.2);border-radius:18px;background:linear-gradient(135deg,rgba(71,119,157,.12),rgba(27,45,64,.06))}summary{cursor:pointer;font-weight:600;padding:4px}ha-form{display:block;margin-top:14px}button{font:inherit;font-weight:600;color:#edf5ff;padding:12px 20px;margin:6px 8px 6px 0;border:1px solid rgba(137,194,232,.45);border-radius:13px;background:linear-gradient(120deg,#244b67,#375b82,#496d84);background-size:220% 100%;box-shadow:0 5px 16px rgba(0,0,0,.14);cursor:pointer;transition:background-position .6s ease,box-shadow .3s ease,transform .2s ease}button:hover{background-position:100% 50%;border-color:#ffd16b;box-shadow:0 0 20px rgba(255,209,107,.18);transform:translateY(-1px)}button:active{transform:scale(.98);background:linear-gradient(120deg,#8b6932,#b18a46);color:#fff4d9}button:focus-visible,summary:focus-visible{outline:2px solid #ffd16b;outline-offset:4px}button:disabled{opacity:.55;cursor:wait;transform:none}a{color:#87cef1;text-underline-offset:3px}details.tab-access{margin:10px 0;padding:10px 14px}details.tab-access details{margin:6px 0 6px 14px;padding:6px 10px;border-radius:12px}.card-access{margin:4px 0}.card-access details{margin-left:26px}.item-access{display:block;margin:4px 0 4px 6px}input[type=checkbox]{width:18px;height:18px;vertical-align:-3px}@media(prefers-reduced-motion:reduce){button{transition:none;transform:none!important}}';this.shadowRoot.append(style);
+    const style=document.createElement('style');style.textContent=':host{display:block}p{line-height:1.6;color:var(--secondary-text-color)}section,details{padding:18px;margin:12px 0;border:1px solid rgba(139,185,216,.2);border-radius:18px;background:linear-gradient(135deg,rgba(71,119,157,.12),rgba(27,45,64,.06))}summary{cursor:pointer;font-weight:600;padding:4px}ha-form{display:block;margin-top:14px}button{font:inherit;font-weight:600;color:#edf5ff;padding:12px 20px;margin:6px 8px 6px 0;border:1px solid rgba(137,194,232,.45);border-radius:13px;background:linear-gradient(120deg,#244b67,#375b82,#496d84);background-size:220% 100%;box-shadow:0 5px 16px rgba(0,0,0,.14);cursor:pointer;transition:background-position .6s ease,box-shadow .3s ease,transform .2s ease}button:hover{background-position:100% 50%;border-color:#ffd16b;box-shadow:0 0 20px rgba(255,209,107,.18);transform:translateY(-1px)}button:active{transform:scale(.98);background:linear-gradient(120deg,#8b6932,#b18a46);color:#fff4d9}button:focus-visible,summary:focus-visible{outline:2px solid #ffd16b;outline-offset:4px}button:disabled{opacity:.55;cursor:wait;transform:none}a{color:#87cef1;text-underline-offset:3px}details.tab-access{margin:10px 0;padding:10px 14px}details.tab-access details{margin:6px 0 6px 14px;padding:6px 10px;border-radius:12px}.card-access{margin:4px 0}.card-access details{margin-left:26px}.item-access{display:block;margin:4px 0 4px 6px}input[type=checkbox]{width:18px;height:18px;vertical-align:-3px}.pm h4{margin:16px 0 6px}.pm-person,.pm-level{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}.pm-person span{min-width:120px;font-weight:600}.pm select,.pm input:not([type]){font:inherit;color:inherit;background:rgba(0,0,0,.2);border:1px solid rgba(139,185,216,.35);border-radius:10px;padding:8px 10px;min-height:40px}.pm-count{font-size:12px;color:var(--secondary-text-color);margin-left:4px}.pm-tip{font-size:13px}.pm-wrap{overflow:auto;max-height:70vh;border:1px solid rgba(139,185,216,.2);border-radius:12px}.pm table{border-collapse:collapse;width:100%;font-size:14px}.pm th{position:sticky;top:0;background:#1f3347;text-align:center;padding:8px 10px;white-space:nowrap;z-index:1}.pm th:first-child,.pm td:first-child{text-align:left;position:sticky;left:0;background:#1a2c3d}.pm th:first-child{z-index:2}.pm td{padding:6px 10px;border-top:1px solid rgba(139,185,216,.12);text-align:center;white-space:nowrap}.pm-tab td{font-weight:600}.pm-card td:first-child{padding-left:30px;font-weight:400;max-width:280px;overflow:hidden;text-overflow:ellipsis}.pm-group td{text-align:left!important;font-size:12px;color:var(--secondary-text-color);padding-left:22px;font-weight:600}.pm-admin{color:var(--secondary-text-color)}button.pm-open{all:unset;cursor:pointer;padding:6px 4px;min-height:32px}button.pm-open:disabled{cursor:default;opacity:.8}button.pm-open:focus-visible{outline:2px solid #ffd16b}button.pm-small{padding:8px 14px;margin:0}.pm input[type=checkbox]{width:22px;height:22px}@media(prefers-reduced-motion:reduce){button{transition:none;transform:none!important}}';this.shadowRoot.append(style);
   }
 }

@@ -17,9 +17,28 @@ export const KID_TABS = [['home', 'Home'], ['rooms', 'Rooms'], ['lighting', 'Lig
   ['climate', 'Climate'], ['energy', 'Energy'], ['music-assistant', 'Music Assistant'], ['media', 'Media'],
   ['security', 'Security'], ['outdoor', 'Pool & garden'], ['weather', 'Weather'], ['cameras', 'All cameras']];
 
+// Levels (Family, Kids, Guest…): what a level sees is set once and every person on it gets it.
+//   levels: [{key: family, name: Family, tabs: [home, rooms], access: {rooms: {cards: [...]}}}]
+//   kids:   [{user: Ali, level: kids}]
+export const DEFAULT_LEVELS = [{key: 'family', name: 'Family'}, {key: 'kids', name: 'Kids'}, {key: 'guest', name: 'Guest'}];
+export function levelsOf(config) {
+  return Array.isArray(config?.levels) && config.levels.length ? config.levels.filter(level => level?.key) : DEFAULT_LEVELS;
+}
+// A person on a level gets that level's tabs and choices; a person without one keeps their own.
+export function resolveKid(config, kid) {
+  if (!kid?.level) return kid;
+  const level = levelsOf(config).find(item => item.key === kid.level);
+  const {level: key, tabs, access, rooms, ...rest} = kid;
+  return {...rest, level: key, tabs: [].concat(level?.tabs || []), ...(level?.access && Object.keys(level.access).length ? {access: level.access} : {})};
+}
+export function resolvedKids(config) {
+  return (Array.isArray(config?.kids) ? config.kids : []).map(kid => resolveKid(config, kid));
+}
+
 export function kidFor(config, user) {
   if (!user || !Array.isArray(config?.kids)) return null;
-  return config.kids.find(kid => kid?.user && (kid.user === user.id || normalizeName(kid.user) === normalizeName(user.name))) || null;
+  const kid = config.kids.find(kid => kid?.user && (kid.user === user.id || normalizeName(kid.user) === normalizeName(user.name))) || null;
+  return kid ? resolveKid(config, kid) : null;
 }
 
 export function kidTabs(kid) {
