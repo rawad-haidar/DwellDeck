@@ -117,3 +117,18 @@ test('the water tank heater gets its own card; the boiler and valves are left ou
   assert.equal(waterTankSetup({}, {states: {'switch.lamp': st('on', 'Lamp')}}), null, 'no water tank: no card');
   delete globalThis.window; delete globalThis.document;
 });
+
+test('Climate now shows each floor valve, open or closed', () => {
+  const card = view().sections[0].cards[1];
+  const st = (state, a = {}) => ({state, attributes: {friendly_name: a.name, ...a}});
+  globalThis.window = {};
+  const states = {'switch.valve_1': st('on', {name: 'Electric Valve 2nd Floor Valve'}), 'switch.boiler': st('on', {name: 'Boiler'}), 'climate.master_ac': st('off'), 'climate.danis_ac': st('off'), 'climate.kitchen_nature': st('off')};
+  const html = Function('states', card.custom_fields.status.trim().slice(3, -3))(states);
+  assert(html.includes('Floor valves'));
+  assert(/class="vlc open"[^>]*>.*valve_1|data-entity="switch.valve_1"[^>]*>/.test(html) && html.includes('· open'), 'the open valve is highlighted');
+  assert(!/class="row"[^>]*data-entity="switch.valve_1"/.test(html), 'not also in the running list');
+  assert(html.includes('data-entity="switch.boiler"'), 'the boiler stays in the running list');
+  const closed = Function('states', card.custom_fields.status.trim().slice(3, -3))({...states, 'switch.valve_1': st('off', {name: 'Electric Valve 2nd Floor Valve'})});
+  assert(closed.includes('· closed'));
+  delete globalThis.window;
+});

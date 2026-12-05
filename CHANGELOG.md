@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.73-beta.5 — Floor valves in Climate now (beta)
+
+- **The Climate now card shows every floor heating valve in one row,** named by its floor ("1st Floor", "2nd Floor", "3rd Floor") and highlighted while open, for example "2nd Floor · open". Tap one to see its history. Valves no longer also appear in the running list; the boiler still does.
+
 ## 0.9.73-beta.4 — Water tank card (beta)
 
 - **The Climate page's Heating section has a water tank card:**
