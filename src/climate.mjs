@@ -356,11 +356,17 @@ export function designClimate(output, {hass = {}, config = {}} = {}) {
   const floors = floorAverages(config, hass).map(id => ({id, name: floorName(id)}));
   const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null, floors, floorOf: floorThermostatMap(config, hass),
     listHeight: CLIMATE_TOP - 150, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText, alert: CL_C.alert}});
+  // The water tank heater gets its own card; the boiler and floor valves, which automations run, are
+  // left out of the Heating buttons (they still show in Climate now and the history).
+  // `heating_show_all: true` keeps every heating button.
+  const tank = waterTankSetup(config, hass, heating.map(card => card.entity).filter(bound));
+  const automatic = id => /valve|boiler|chedier|chaudi/i.test(`${id} ${hass.states?.[id]?.attributes?.friendly_name || ''}`);
+  const heatingButtons = heating.filter(card => card.entity !== tank?.entity && (config.heating_show_all || !automatic(card.entity)));
   // Heating tiles fill the column beside the status card, one height each.
   // More than three: two across, so each stays a comfortable size.
-  const across = heating.length > 3 ? 2 : 1, rows = Math.ceil(heating.length / across);
+  const across = heatingButtons.length > 3 ? 2 : 1, rows = Math.ceil(heatingButtons.length / across);
   const heatHeight = rows ? Math.max(56, Math.floor((CLIMATE_TOP - 8 * (rows - 1)) / rows)) : 56;
-  for (const tile of heating) {
+  for (const tile of heatingButtons) {
     tile.grid_options = {columns: 12 / across, rows: 'auto'};
     const css = `ha-card { height: ${heatHeight}px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; border-radius: 16px; }`;
     tile.card_mod = {...(tile.card_mod || {}), style: `${tile.card_mod?.style || ''} ${css}`};
@@ -383,7 +389,7 @@ export function designClimate(output, {hass = {}, config = {}} = {}) {
     grid_options: {columns: 4, rows: 1}}));
   view.sections = [
     section([clHeading('Climate now', 'mdi:home-thermometer'), status], 2),
-    section([clHeading('Heating', 'mdi:water-boiler'), ...heating]),
+    section([clHeading('Heating', 'mdi:water-boiler'), ...(tank ? [waterTankCard(tank)] : []), ...heatingButtons]),
     // AC scenes right above the air conditioners they start, in one row.
     section([clHeading('AC scenes', 'mdi:play-box-outline'), ...scenes], 3),
     section([clHeading('Air conditioners', 'mdi:air-conditioner'), ...acTiles], 3),
@@ -507,4 +513,74 @@ export function useFloorThermostats(output, config = {}, hass = {}) {
   };
   visit(output);
   return output;
+}
+
+// Runs inside a button-card template: the water tank heater — reheating or not, time left on the
+// reheat, whether the boiler is running, and one button to start or stop it. Self-contained.
+function dwellWaterTank(states, cfg) {
+  window.__dwellTank = Object.assign(window.__dwellTank || {}, {
+    hass: () => document.querySelector('home-assistant')?.hass,
+    toggle(el) {
+      const id = el.dataset.entity, domain = id.split('.')[0];
+      this.hass()?.callService(domain === 'input_boolean' ? 'input_boolean' : 'homeassistant', el.dataset.on === '1' ? 'turn_off' : 'turn_on', {entity_id: id});
+    },
+    info(el) { el.dispatchEvent(new CustomEvent('hass-more-info', {detail: {entityId: el.dataset.entity}, bubbles: true, composed: true})); }
+  });
+  const e = states[cfg.entity];
+  const gone = !e || ['unavailable', 'unknown'].includes(e.state);
+  const on = !gone && e.state === 'on';
+  const since = e ? new Date(e.last_changed) : null;
+  const time = t => t.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  const left = on && since ? Math.max(0, Math.ceil((since.getTime() + cfg.minutes * 60000 - Date.now()) / 60000)) : 0;
+  const done = on ? Math.min(1, 1 - left / cfg.minutes) : 0;
+  const boiler = cfg.boiler && states[cfg.boiler]?.state === 'on';
+  const line = gone ? 'Not available'
+    : on ? `Reheating since ${time(since)} · ${left ? left + ' min left' : 'finishing'}`
+    : since ? `Off since ${time(since)}` : 'Off';
+  const icon = (n, s = 22) => `<ha-icon icon="${n}" style="--mdc-icon-size:${s}px;width:${s}px;height:${s}px;display:block"></ha-icon>`;
+  return `<div style="display:grid;gap:12px;text-align:left;color:${cfg.c.text}">
+    <div style="display:flex;align-items:center;gap:12px">
+      <span style="display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:${on ? 'rgba(240,163,107,.16)' : 'rgba(0,0,0,.2)'};color:${on ? '#f0a36b' : cfg.c.muted}">${icon(on ? 'mdi:water-boiler' : 'mdi:water-boiler-off')}</span>
+      <button style="all:unset;cursor:pointer;flex:1;min-width:0" data-entity="${cfg.entity}" onclick="event.stopPropagation();window.__dwellTank.info(this)">
+        <div style="font-size:16px;font-weight:600">${cfg.name}</div>
+        <div style="font-size:13px;color:${on ? cfg.c.onText : cfg.c.muted};margin-top:2px">${line}</div></button>
+      <button style="all:unset;box-sizing:border-box;cursor:pointer;height:40px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:600;${on ? `color:${cfg.c.text};background:rgba(255,255,255,.05);border:1px solid ${cfg.c.line}` : `color:#1b1f24;background:#f0a36b;border:1px solid #f0a36b`}"
+        aria-label="${on ? 'Stop reheating the water tank' : 'Reheat the water tank now'}" data-entity="${cfg.entity}" data-on="${on ? 1 : 0}" ${gone ? 'disabled' : ''} onclick="event.stopPropagation();window.__dwellTank.toggle(this)">${on ? 'Stop' : 'Reheat now'}</button>
+    </div>
+    ${on ? `<div style="height:6px;border-radius:3px;background:rgba(0,0,0,.25);overflow:hidden"><div style="height:100%;width:${(done * 100).toFixed(0)}%;background:#f0a36b;border-radius:3px"></div></div>` : ''}
+    ${cfg.boiler ? `<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:${boiler ? cfg.c.onText : cfg.c.muted}">${icon('mdi:fire', 16)}${boiler ? 'Boiler running' : 'Boiler off'}</div>` : ''}
+  </div>`;
+}
+
+// The water tank heater (an input_boolean or switch named like "water tank" or "water heater", or set
+// as `water_tank:`), and the boiler beside it (named like "boiler" or "chaudière").
+export function waterTankSetup(config = {}, hass = {}, candidates = null) {
+  const states = hass.states || {};
+  const ids = candidates || Object.keys(states).filter(id => /^(input_boolean|switch)\./.test(id));
+  const text = id => `${id} ${states[id]?.attributes?.friendly_name || ''}`;
+  const tank = (config.water_tank && states[config.water_tank] ? config.water_tank : null)
+    || ids.find(id => /water[\s_]*tank|water[\s_]*heater|geyser|chauffe[\s_-]*eau/i.test(text(id)));
+  if (!tank) return null;
+  const boiler = config.water_tank_boiler && states[config.water_tank_boiler] ? config.water_tank_boiler
+    : ids.find(id => id !== tank && /boiler|chedier|chaudi/i.test(text(id))) || null;
+  const minutes = Number(config.water_tank_minutes) > 0 ? Number(config.water_tank_minutes) : 60;
+  const name = (states[tank]?.attributes?.friendly_name || 'Water tank').replace(/\s*re-?heat$/i, '') || 'Water tank';
+  return {entity: tank, boiler, minutes, name};
+}
+
+export function waterTankCard(setup) {
+  const cfg = {...setup, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText}};
+  return {
+    type: 'custom:button-card', entity: setup.entity, show_name: false, show_icon: false, show_state: false, show_label: false,
+    tap_action: {action: 'none'}, hold_action: {action: 'more-info'}, triggers_update: [setup.entity, ...(setup.boiler ? [setup.boiler] : [])], variables: {dwell_static: true},
+    // Redraw each minute while reheating, so the time left counts down.
+    update_timer: 60,
+    custom_fields: {tank: touchSafe(`(${dwellWaterTank.toString()})(states, ${JSON.stringify(cfg)})`)},
+    styles: {
+      card: [{padding: '16px'}, {'border-radius': '20px'}, {background: `linear-gradient(135deg,${CL_C.surface},${CL_C.card})`}, {border: `1px solid ${CL_C.line}`}, {'box-shadow': 'none'}, {cursor: 'default'}],
+      grid: [{'grid-template-areas': '"tank"'}, {'grid-template-columns': '1fr'}],
+      custom_fields: {tank: [{width: '100%'}, {'pointer-events': 'auto'}]}
+    },
+    grid_options: {columns: 12, rows: 'auto'}
+  };
 }
