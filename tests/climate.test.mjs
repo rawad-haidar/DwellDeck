@@ -17,7 +17,10 @@ const atMidday = () => { const noon = new RealDate(); noon.setHours(12, 0, 0, 0)
   return () => { globalThis.Date = RealDate; }; };
 
 test('climate opens with what runs now, heating beside it, then the rest', () => {
-  const v = view();
+  // The boiler and valves, which automations run, are left out of the Heating buttons unless asked for.
+  const plain = view().sections.find(s => s.cards[0].heading === 'Heating');
+  assert(!JSON.stringify(plain?.cards || []).match(/switch\.(boiler|valve_1)/), 'no boiler or valve buttons');
+  const v = generateOriginal(ORIGINAL_TEMPLATE, SLOTS, ROOM_TEMPLATES, {dashboard_path: '/x', entities, heating_show_all: true}, {}).views.find(x => x.path === 'climate');
   assert.deepEqual(v.sections.map(s => s.cards[0].heading), ['Climate now', 'Heating', 'AC scenes', 'Air conditioners', 'Thermostats', 'History']);
   assert.equal(v.sections[0].column_span, 2);
   assert(!JSON.stringify(v).includes('"name":"AC live status"'), 'the old list is replaced');
@@ -88,4 +91,29 @@ test('history: room temperatures as lines and an activity row per device, for a 
   window.__dwellClimHistUi.toggle({dataset: {id: 'climate.master_ac'}});
   assert(Function('states', 'hass', body).call({shadowRoot: shadow}, {}, fakeHass).includes('lgi off'), 'line switched off');
   } finally { restore(); }
+});
+
+test('the water tank heater gets its own card; the boiler and valves are left out of the buttons', async () => {
+  const {waterTankSetup, waterTankCard} = await import('../src/climate.mjs');
+  const st = (state, name, changed) => ({state, last_changed: changed, attributes: {friendly_name: name}});
+  const startedAt = new Date(Date.now() - 20 * 60000).toISOString();
+  const states = {'input_boolean.water_tank_reheat': st('on', 'Water Tank Reheat', startedAt),
+    'switch.mechanical_room_mecanical_room_controller_chedier_switch': st('on', 'Mecanical Room Controller Chedier Switch'),
+    'switch.mechanical_room_electric_valve_1st_floor_valve': st('off', 'Electric Valve 1st Floor Valve')};
+  const setup = waterTankSetup({}, {states});
+  assert.deepEqual(setup, {entity: 'input_boolean.water_tank_reheat', boiler: 'switch.mechanical_room_mecanical_room_controller_chedier_switch', minutes: 60, name: 'Water Tank'});
+  const card = waterTankCard(setup);
+  globalThis.window = {};
+  let html = Function('states', card.custom_fields.tank.trim().slice(3, -3))(states);
+  assert(/Reheating since [^<]+· 40 min left/.test(html), 'time left on the hour');
+  assert(html.includes('>Stop</button>') && html.includes('Boiler running'));
+  const calls = [];
+  globalThis.document = {querySelector: () => ({hass: {callService: (...a) => calls.push(a)}})};
+  window.__dwellTank.toggle({dataset: {entity: 'input_boolean.water_tank_reheat', on: '1'}});
+  assert.deepEqual(calls, [['input_boolean', 'turn_off', {entity_id: 'input_boolean.water_tank_reheat'}]]);
+  html = Function('states', card.custom_fields.tank.trim().slice(3, -3))({...states, 'input_boolean.water_tank_reheat': st('off', 'Water Tank Reheat', startedAt)});
+  assert(html.includes('Off since') && html.includes('>Reheat now</button>'));
+  assert.equal(card.update_timer, 60, 'counts down each minute');
+  assert.equal(waterTankSetup({}, {states: {'switch.lamp': st('on', 'Lamp')}}), null, 'no water tank: no card');
+  delete globalThis.window; delete globalThis.document;
 });

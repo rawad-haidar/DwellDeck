@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.73-beta.4 — Water tank card (beta)
+
+- **The Climate page's Heating section has a water tank card:**
+  - **While reheating:** "Reheating since 16:33 · 40 min left", with a progress bar.
+  - **Otherwise:** "Off since 09:00".
+  - **Whether the boiler is running.**
+  - **One button:** "Reheat now" or "Stop".
+  - **How it's found:** DwellDeck uses a switch or input_boolean named like "water tank" or "water heater" (or `water_tank:`), with the boiler named like "boiler" (or `water_tank_boiler:`). The reheat lasts 60 minutes, or `water_tank_minutes:`.
+- **The boiler and floor valve buttons are no longer in the Heating section,** since automations run them. They still show in Climate now and the history. To keep the buttons, set `heating_show_all: true`.
+
 ## 0.9.73-beta.3 — Thermostats show their floor's average (beta)
 
 - **A heating thermostat on a floor with an average temperature sensor shows the floor's average instead of its own reading.** This applies on the Climate page, in room popups and in the Climate now list. The card shows:
