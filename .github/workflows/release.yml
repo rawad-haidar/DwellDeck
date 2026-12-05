@@ -25,7 +25,4 @@ jobs:
           # The version's own section of the changelog.
           awk -v v="$v" 'index($0, "## " v " ") == 1 {on = 1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "DwellDeck $v" > notes.md
-          # A version with a suffix (0.9.73-beta.1) is a pre-release: the Marketplace offers it only to
-          # people who switch on beta versions for DwellDeck.
-          case "$v" in *-*) pre=--prerelease ;; *) pre=--latest ;; esac
-          gh release create "v$v" dwelldeck.js --title "DwellDeck $v" --notes-file notes.md --target "$GITHUB_SHA" $pre
+          gh release create "v$v" dwelldeck.js --title "DwellDeck $v" --notes-file notes.md --target "$GITHUB_SHA"

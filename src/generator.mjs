@@ -9,7 +9,7 @@ import {cameraDetectionSection} from './detection.mjs';
 import {designHome} from './home.mjs';
 import {designSecurity} from './security.mjs';
 import {designEnergy} from './energy.mjs';
-import {designClimate, useFloorThermostats} from './climate.mjs';
+import {designClimate} from './climate.mjs';
 import {designMusic, designMediaHistory} from './music.mjs';
 import {LABELS} from './data.mjs';
 
@@ -162,9 +162,7 @@ function buildOriginal(template, slots, roomTemplates, config, hass) {
   designHome(output, {prefix, hass, config});
   designSecurity(output, {prefix});
   designEnergy(output, {config, hass});
-  designClimate(output, {hass, config});
-  // Heating thermostats show their floor's average temperature, where there is one.
-  useFloorThermostats(output, config, hass);
+  designClimate(output, {hass});
   designMusic(output, config);
   designMediaHistory(output, {hass});
   // Rows in entity lists (history graphs, mini graphs, entities cards) are not cards:

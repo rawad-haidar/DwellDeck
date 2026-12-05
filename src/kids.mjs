@@ -321,29 +321,3 @@ export function kidsDashboard(config, hass, kid, buildFull) {
     ...(Array.isArray(view.sections) ? {sections: view.sections.map(section => ({...section, cards: tidy(section.cards, isShortcuts(section))})).filter(section => section.cards.some(SUBSTANTIVE))} : {}),
     ...(Array.isArray(view.cards) ? {cards: tidy(view.cards, false)} : {})}))};
 }
-
-// One line, in plain words, of what a limited user sees: each tab and how much of it.
-export function accessSummary(kid, choicesFor = () => []) {
-  const tabs = kidTabs(kid);
-  if (!tabs.length) return 'Sees nothing yet';
-  const label = tab => (KID_TABS.find(([value]) => value === tab) || [tab, tab])[1];
-  const parts = tabs.map(tab => {
-    const target = tabTarget(kid, tab);
-    if (!target) return label(tab);
-    if (target.cards) {
-      const total = choicesFor(tab).length;
-      return `${label(tab)} (${target.cards.length}${total ? ' of ' + total : ''} card${target.cards.length === 1 ? '' : 's'})`;
-    }
-    const n = target.area_id.length + target.device_id.length + target.entity_id.length;
-    return `${label(tab)} (${n} picked)`;
-  });
-  return 'Sees ' + parts.join(', ');
-}
-
-// Another user's tabs and choices, for "Copy from".
-export function copyAccess(from, user) {
-  const entry = {user: user.id, name: user.name, tabs: kidTabs(from)};
-  if (from?.access && Object.keys(from.access).length) entry.access = JSON.parse(JSON.stringify(from.access));
-  else if (from?.rooms?.length && !from.tabs) entry.access = {rooms: {area_id: [].concat(from.rooms)}};
-  return entry;
-}
