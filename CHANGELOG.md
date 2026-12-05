@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.73-beta.7 — Back to beta.4 (beta)
+
+- **Undoes 0.9.73-beta.5 and beta.6:** the limited users board and the floor valves row in Climate now are taken out. Everything else is as in 0.9.73-beta.4.
+
 ## 0.9.73-beta.4 — Water tank card (beta)
 
 - **The Climate page's Heating section has a water tank card:**
