@@ -121,7 +121,9 @@ function climateStatusCard(cfg) {
     triggers_update: [...new Set([...cfg.climates, ...cfg.heating, ...(cfg.weather ? [cfg.weather] : []), ...(cfg.floors || []).map(f => f.id), ...Object.values(cfg.floorOf || {})])],
     custom_fields: {status: touchSafe(`(${dwellClimateStatus.toString()})(states, ${JSON.stringify(cfg)})`)},
     styles: {
-      card: [{padding: '20px 22px'}, {height: `${CLIMATE_TOP}px`}, {'box-sizing': 'border-box'}, {overflow: 'hidden'}, {'border-radius': '20px'},
+      // At least as tall as the Heating column, and taller when the floors, valves and running list need it,
+      // so nothing is cut off at the bottom.
+      card: [{padding: '20px 22px'}, {'min-height': `${CLIMATE_TOP}px`}, {height: 'auto'}, {'box-sizing': 'border-box'}, {'border-radius': '20px'},
         {background: `linear-gradient(135deg,${CL_C.surface},${CL_C.card})`}, {border: `1px solid ${CL_C.line}`}, {'box-shadow': 'none'}, {cursor: 'default'}],
       grid: [{'grid-template-areas': '"status"'}, {'grid-template-columns': '1fr'}, {'align-content': 'start'}],
       custom_fields: {status: [{width: '100%'}, {'pointer-events': 'auto'}]}
@@ -372,7 +374,7 @@ export function designClimate(output, {hass = {}, config = {}} = {}) {
       .replace(/electric\s*valve|valve/gi, '').replace(/\s+/g, ' ').trim() || 'Valve'}))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
   const status = climateStatusCard({climates, heating: heating.map(card => card.entity).filter(bound), weather: weather || null, floors, valves, floorOf: floorThermostatMap(config, hass),
-    listHeight: CLIMATE_TOP - 150, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText, alert: CL_C.alert}});
+    listHeight: 6 * 48, c: {text: CL_C.text, muted: CL_C.muted, line: CL_C.line, on: CL_C.on, onText: CL_C.onText, alert: CL_C.alert}});
   // The water tank heater gets its own card; the boiler and floor valves, which automations run, are
   // left out of the Heating buttons (they still show in Climate now and the history).
   // `heating_show_all: true` keeps every heating button.
