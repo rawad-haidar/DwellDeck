@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.74-beta.2 — Climate now shows every row
+
+- **The Climate now card no longer cuts off what's running.** It had a fixed height, and with the floor temperatures and floor valves rows added in 0.9.74-beta.1, the list of running thermostats and heating (the boiler, for example) was pushed below the bottom edge and hidden. The card now grows to fit, and the running list scrolls inside it past six rows.
+
 ## 0.9.74-beta.1 — Permissions by level, floor temperatures and card entities
 
 - **Permissions · who sees what.** The Limited users part of the editor is now one board, like an access matrix. Each non-administrator gets a level from a dropdown (Full dashboard, Family, Kids, Guest). The table has a column per level, with Admin always ✓, and a row per tab; open a tab (▸) to tick single cards under their headings. A tab with no card ticked gives the whole tab. Levels can be renamed, added and removed. People set up before keep their own choices until you put them on a level. Protection (the guard) follows the levels too.
