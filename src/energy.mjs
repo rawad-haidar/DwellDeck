@@ -110,11 +110,15 @@ function dwellEnergyFlow(states, cfg) {
     }, 0);
     return mode === 'average' ? total / live.length : total;
   };
-  const solar = read(cfg.solar, cfg.modes.solar), home = read(cfg.home, cfg.modes.home), battery = read(cfg.battery, cfg.modes.battery), grid = read(cfg.grid, cfg.modes.grid);
+  const solar = read(cfg.solar, cfg.modes.solar), homeRead = read(cfg.home, cfg.modes.home), battery = read(cfg.battery, cfg.modes.battery), grid = read(cfg.grid, cfg.modes.grid);
   const socs = cfg.soc.map(id => Number(states[id]?.state)).filter(Number.isFinite);
   const soc = socs.length ? Math.round(socs.reduce((a, b) => a + b, 0) / socs.length) : null;
   const charge = battery === null ? null : battery * cfg.batteryCharging; // > 0 charging
   const gridIn = grid === null ? null : grid * cfg.gridImport; // > 0 importing
+  // The house can't use more than comes in. Deye inverters with the GEN port as a smart load report an
+  // output power far above that while the smart load runs; then the house is what solar, grid and battery give.
+  const supply = solar === null || gridIn === null || charge === null ? null : solar + gridIn - charge;
+  const home = homeRead !== null && supply !== null && homeRead > supply * 1.1 + 300 ? Math.max(supply, 0) : homeRead;
   const watts = w => w === null ? '—' : Math.abs(w) >= 1000 ? (Math.abs(w) / 1000).toFixed(Math.abs(w) >= 10000 ? 0 : 1) + ' kW' : Math.round(Math.abs(w)) + ' W';
   const IDLE = 15;
   // Positions in a 400 × 320 drawing, with room around every circle so nothing is cut off.

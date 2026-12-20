@@ -56,6 +56,19 @@ test('the power flow adds the inverters up and shows the direction of each flow'
   assert(view.sections[0].cards[1].styles.custom_fields.flow.some(r => r['pointer-events'] === 'auto'));
 });
 
+test('with the smart load on, home is never more than solar, grid and battery give', () => {
+  // As seen on the real system: 5.2 kW solar, grid idle, battery charging 203 W, yet the inverters' output reads 9.2 kW.
+  const view = energy(generateOriginal(ORIGINAL_TEMPLATE, SLOTS, ROOM_TEMPLATES, {dashboard_path: '/x'}, hass));
+  const day = {...states, ...Object.fromEntries([...both('pv_power', 'W', 2600, 2600, 'PV Power'), ...both('battery_power', 'W', -103, -100, 'Battery Power'),
+    ...both('power', 'W', 4600, 4600, 'Power'), ...both('smartload_power', 'W', 2100, 2100, 'SmartLoad Power')])};
+  const flow = h => Function('states', view.sections[0].cards[1].custom_fields.flow.trim().slice(3, -3))(h);
+  assert(flow(day).includes('>5.0 kW<'), 'home: 5200 W solar less 203 W into the battery');
+  assert(!flow(day).includes('>9.2 kW<'));
+  const normal = {...day, ...Object.fromEntries(both('power', 'W', 2550, 2500, 'Power'))};
+  assert(flow(normal).includes('>5.0 kW<') && flow({...day, ...Object.fromEntries(both('power', 'W', 2300, 2300, 'Power'))}).includes('>4.6 kW<'),
+    'a believable output reading is shown as it is');
+});
+
 test('today adds up both inverters', () => {
   const view = energy(generateOriginal(ORIGINAL_TEMPLATE, SLOTS, ROOM_TEMPLATES, {dashboard_path: '/x'}, hass));
   const html = run(view.sections[1].cards[1], 'today');

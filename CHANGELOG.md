@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.74-beta.3 — Home power is right while the smart load runs
+
+- **The Energy page's Home reading no longer jumps too high when the smart load is on.** With the GEN port used as a smart load, the Deye inverters' output power reads far more than is coming in (9.2 kW from 5.2 kW of solar, with the grid idle and the battery charging). Home now can't show more than solar plus grid less what goes into the battery; when the inverters' reading is clearly above that, Home shows that figure instead. Normal readings are shown as before.
+
 ## 0.9.74-beta.2 — Climate now shows every row
 
 - **The Climate now card no longer cuts off what's running.** It had a fixed height, and with the floor temperatures and floor valves rows added in 0.9.74-beta.1, the list of running thermostats and heating (the boiler, for example) was pushed below the bottom edge and hidden. The card now grows to fit, and the running list scrolls inside it past six rows.
