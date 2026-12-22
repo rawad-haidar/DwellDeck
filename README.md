@@ -12,7 +12,7 @@ The Security page shows live **human** and **vehicle** detection for your camera
 
 Each camera appears as a tile that glows while something is detected. Tap a tile to see the latest **snapshot** of each human and vehicle detection and the live camera view. To save snapshots, open **Edit dashboard**, press **Set up detection snapshots**, then **Save**. This creates one automation, *DwellDeck · Detection snapshots*, that saves a picture from the sensor's camera each time a detection starts, replacing the previous one. Pictures are stored in `/media/dwelldeck/snapshots`, which needs a Home Assistant login to view. A sensor is linked to the camera on the same device, or else to a camera whose name starts with the camera name (for example *Front Gate Main* for *Front Gate Smart Motion Human*); main streams are preferred over sub streams. Press the button again after adding cameras or sensors. UI automations must be enabled (`automation: !include automations.yaml` in `configuration.yaml`, the default).
 
-## New in 0.9.74 (beta)
+## New in 0.9.74
 
 - **Permissions · who sees what** (Edit dashboard): put each non-administrator on a level (Family, Kids, Guest – rename or add your own) from a dropdown, then tick what each level sees in one table: a column per level, a row per tab, and under each tab a row per card.
 - **Climate · floor temperatures**: pick each floor's temperature and the thermostat that heats it. That thermostat shows as a round dial with the floor temperature in the middle.
@@ -24,7 +24,7 @@ Each TV is one compact card: its status and what is playing, power, volume, and 
 
 ## New in 0.9.0
 
-The Home page opens with a live weather hero: the sky follows the real sun, weather moves across it, and a 6-hour forecast, sunrise or sunset countdown, wind, humidity and solar output sit at the bottom. The new **Lamplight** palette is the default (see below). To check which version your browser loaded, open the browser console: it shows **DwellDeck 0.9.74-beta.3**.
+The Home page opens with a live weather hero: the sky follows the real sun, weather moves across it, and a 6-hour forecast, sunrise or sunset countdown, wind, humidity and solar output sit at the bottom. The new **Lamplight** palette is the default (see below). To check which version your browser loaded, open the browser console: it shows **DwellDeck 0.9.74**.
 
 ## New in 0.8.1
 
@@ -86,7 +86,7 @@ The built-in colors use card-mod and do not require a separately installed theme
 
 ### Manual fallback
 
-Copy `dwelldeck.js` to Home Assistant’s `www` folder, register `/local/dwelldeck.js?v=0.9.74-beta.3` as a JavaScript module in dashboard Resources, and refresh. Then create the community dashboard as above. If the picker is unavailable, create a blank dashboard and paste `examples/dashboard.yaml` into its raw configuration editor.
+Copy `dwelldeck.js` to Home Assistant’s `www` folder, register `/local/dwelldeck.js?v=0.9.74` as a JavaScript module in dashboard Resources, and refresh. Then create the community dashboard as above. If the picker is unavailable, create a blank dashboard and paste `examples/dashboard.yaml` into its raw configuration editor.
 
 The Marketplace registers its own resource URL. Do not manually add a second URL with different capitalization; use the directory the Marketplace actually installed.
 

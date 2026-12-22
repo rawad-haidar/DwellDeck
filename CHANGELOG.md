@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.74 — Permissions by level, floor temperatures and card entities
+
+The stable release of the 0.9.74 betas. Everything here is new since 0.9.72.
+
+- **Permissions · who sees what.** Each non-administrator gets a level (Full dashboard, Family, Kids, Guest), and a table shows what each level sees, by tab and by card. Levels can be renamed, added and removed. People set up before keep their own choices until you put them on a level.
+- **Climate · floor temperatures.** Up to three floors, each with a temperature and the thermostat that heats it, found automatically or picked in the editor. Climate now shows each floor's average, and which floor valves are open.
+- **Heating thermostats with a floor average are round dials,** with the floor's temperature in the middle and the panel's own reading under it.
+- **A water tank card with Reheat now.** The boiler and valve buttons, which automations run, are hidden from Heating unless `heating_show_all: true`.
+- **Card entities.** In the editor, pick another entity for any card to read, or clear one to leave it out. Your choices stay when rooms are discovered again.
+- **Home power is right while the smart load runs.** Home can't show more than solar plus grid less what goes into the battery.
+- **The Climate now card grows to fit** instead of hiding what's running.
+
 ## 0.9.74-beta.3 — Home power is right while the smart load runs
 
 - **The Energy page's Home reading no longer jumps too high when the smart load is on.** With the GEN port used as a smart load, the Deye inverters' output power reads far more than is coming in (9.2 kW from 5.2 kW of solar, with the grid idle and the battery charging). Home now can't show more than solar plus grid less what goes into the battery; when the inverters' reading is clearly above that, Home shows that figure instead. Normal readings are shown as before.
