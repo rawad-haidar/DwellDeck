@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.74 — Permissions by level, floor temperatures, card entities and generator maintenance
+
+The stable release of the 0.9.74 betas. Everything here is new since 0.9.72.
+
+- **Generator maintenance.** The Energy page shows estimated diesel remaining and time until the next oil change. With the matching helpers, you can record litres added and reset the 200-hour service interval after changing the oil.
+- **Permissions · who sees what.** Each non-administrator gets a level (Full dashboard, Family, Kids, Guest), and a table shows what each level sees, by tab and by card. Levels can be renamed, added and removed. People set up before keep their own choices until you put them on a level.
+- **Climate · floor temperatures.** Up to three floors, each with a temperature and the thermostat that heats it, found automatically or picked in the editor. Climate now shows each floor's average, and which floor valves are open.
+- **Heating thermostats with a floor average are round dials,** with the floor's temperature in the middle and the panel's own reading under it.
+- **A water tank card with Reheat now.** The boiler and valve buttons, which automations run, are hidden from Heating unless `heating_show_all: true`.
+- **Card entities.** In the editor, pick another entity for any card to read, or clear one to leave it out. Your choices stay when rooms are discovered again.
+- **Home power is right while the smart load runs.** Home can't show more than solar plus grid less what goes into the battery.
+- **The Climate now card grows to fit** instead of hiding what's running.
+
 ## 0.9.74-beta.4 — Generator fuel and oil service
 
 The Energy page shows estimated diesel remaining and time until the next oil change when the matching helpers are available. Record a refill or reset oil hours after servicing directly from the Generator section.
