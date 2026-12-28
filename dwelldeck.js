@@ -2228,6 +2228,8 @@ function gensetSetup(config = {}, hass = {}) {
     powerBackup: own.power ? null : (sensor('total_power') || sensor('(?:l1_)?power')) && find(/^sensor\.(?:electric_)?generator_(?:.*_)?power$/) || null,
     coolant: pick('coolant', sensor('coolant_temp(?:erature)?')),
     oil: pick('oil', sensor('oil_pressure')),
+    dieselLitres: find(/^input_number\.generator_diesel_litres$/),
+    oilMinutes: find(/^input_number\.generator_oil_run_minutes$/),
     fuel: pick('fuel', sensor('fuel_level')),
     battery: pick('battery', sensor('battery_voltage')),
     // The mains the controller watches isn't always the inverter's grid input, so it is only set by hand.
@@ -2589,6 +2591,71 @@ function gensetPanel(setup, path = null) {
   };
 }
 
+// Serialised into button-card. Only the two maintenance helpers can be written.
+function dwellGenMaintenance(states, cfg) {
+  const {diesel, oil, c} = cfg;
+  const read = (source, id) => {
+    const raw = source?.[id]?.state;
+    return raw != null && String(raw).trim() && Number.isFinite(+raw) && +raw >= 0 ? +raw : null;
+  };
+  const duration = min => Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min';
+  window.__dwellGenMaintenance = Object.assign(window.__dwellGenMaintenance || {}, {
+    async update(kind) {
+      const id = kind === 'diesel' ? diesel : kind === 'oil' ? oil : null;
+      if (!id || this.pending) return;
+      const hass = document.querySelector('home-assistant')?.hass;
+      const current = read(hass?.states, id);
+      if (current === null) return window.alert('This reading is unavailable.');
+      let value = 0;
+      if (kind === 'diesel') {
+        const input = window.prompt('Litres added to the tank (estimate now ' + current + ' L)');
+        if (input == null) return;
+        const raw = input.trim().replace(',', '.');
+        const added = Number(raw);
+        const max = Number(hass.states[id].attributes.max);
+        value = Math.round((current + added) * 100) / 100;
+        if (!/^\d+(?:\.\d{1,2})?$/.test(raw) || !Number.isFinite(value) || added <= 0 ||
+            Math.abs(added * 20 - Math.round(added * 20)) > 1e-7 || value > max) {
+          return window.alert('Enter positive litres in steps of 0.05 within the helper limit.');
+        }
+        if (!window.confirm('Add ' + added + ' L? New estimated total: ' + value + ' L.')) return;
+      } else if (!window.confirm('Oil changed? Reset ' + duration(Math.round(current)) + ' of runtime to zero and start a new 200-hour interval?')) return;
+      if (read(document.querySelector('home-assistant')?.hass?.states, id) !== current)
+        return window.alert('The reading changed. Please try again.');
+      this.pending = true;
+      try {
+        await hass.callService('input_number', 'set_value', {entity_id: id, value});
+      } catch {
+        window.alert('Could not save. Check the reading before trying again.');
+      } finally {
+        this.pending = false;
+      }
+    }
+  });
+  const litres = read(states, diesel);
+  const minutes = Math.round(read(states, oil) ?? 0);
+  const tile = (kind, label, value, detail, button, warning) => {
+    const disabled = value === null;
+    return `<div style="display:flex;flex-direction:column;gap:6px;min-width:0;opacity:${disabled ? .55 : 1}">
+      <span style="font-size:13px;color:${c.muted}">${label}</span>
+      <strong style="font-size:clamp(19px,5vw,32px);color:${warning ? c.alert : c.text};font-variant-numeric:tabular-nums">${value ?? '—'}</strong>
+      <span style="flex:1;font-size:12px;color:${c.muted}">${disabled ? 'Unavailable' : detail}</span>
+      <button type="button" ${disabled ? 'disabled' : ''} onclick="event.stopPropagation();window.__dwellGenMaintenance.update('${kind}')">${button}</button>
+    </div>`;
+  };
+  return `<style>
+    .dd-gen-service{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr));gap:14px;white-space:normal;text-align:left}
+    .dd-gen-service button{margin-top:6px;min-height:44px;border:1px solid ${c.line};border-radius:12px;color:${c.onText};background:${c.onBg};font-weight:600;font-family:inherit;font-size:14px;cursor:pointer}
+    .dd-gen-service button:focus-visible{outline:2px solid ${c.on};outline-offset:2px}
+    .dd-gen-service button:disabled{cursor:default}
+  </style><div class="dd-gen-service">
+    ${diesel ? tile('diesel', 'Diesel remaining', litres === null ? null : litres + ' L',
+      (litres <= 60 ? 'Refill now · ' : 'Estimated · ') + duration(Math.round(litres * 20)) + ' left', 'Refill diesel', litres !== null && litres <= 60) : ''}
+    ${oil ? tile('oil', 'Oil change in', read(states, oil) === null ? null : minutes >= 12000 ? 'Due now' : duration(12000 - minutes),
+      duration(minutes) + ' of 200 h used', 'Reset oil hours', minutes >= 12000) : ''}
+  </div>`;
+}
+
 // The Generator section: the state panel and a row of controller buttons.
 function gensetSection(setup) {
   const watched = gensetWatched(setup);
@@ -2600,6 +2667,12 @@ function gensetSection(setup) {
   const buttons = GENSET_BUTTONS.map(item => gensetButton(setup, item)).filter(Boolean);
   const cards = [{type: 'heading', heading: 'Generator', icon: 'mdi:engine', heading_style: 'title'}, panel];
     if (buttons.length) cards.push({type: 'grid', columns: 4, square: false, cards: buttons, grid_options: {columns: 'full'}});
+  const {dieselLitres: diesel, oilMinutes: oil} = setup;
+  if (diesel || oil) {
+    const service = {diesel, oil, c: {...cfg.c, alert: GEN_C.alert}};
+    cards.push({...panel, triggers_update: [diesel, oil].filter(Boolean),
+      custom_fields: {genset: touchSafe(`(${dwellGenMaintenance.toString()})(states, ${JSON.stringify(service)})`)}});
+  }
   // History: runs, running time and energy, worked out from the recorder (no counters needed).
   const historyCfg = {rpm: setup.rpm, frequency: setup.frequency, power: setup.power, powerBackup: setup.powerBackup, coolant: setup.coolant, voltage: setup.voltage,
     graphEvery: setup.graphEvery, historyEvery: setup.historyEvery, c: cfg.c};

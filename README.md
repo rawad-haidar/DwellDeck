@@ -14,6 +14,7 @@ Each camera appears as a tile that glows while something is detected. Tap a tile
 
 ## New in 0.9.74
 
+- **Generator maintenance.** The Energy page shows estimated diesel remaining and time until the next oil change. With the matching helpers, you can record litres added and reset the 200-hour service interval after changing the oil.
 - **Permissions · who sees what** (Edit dashboard): put each non-administrator on a level (Family, Kids, Guest – rename or add your own) from a dropdown, then tick what each level sees in one table: a column per level, a row per tab, and under each tab a row per card.
 - **Climate · floor temperatures**: pick each floor's temperature and the thermostat that heats it. That thermostat shows as a round dial with the floor temperature in the middle.
 - **Card entities**: open any card in the editor to choose which entity it reads, or leave one out. Your choices stay when rooms and devices are discovered again.
@@ -118,6 +119,8 @@ For Music Assistant, enter the app’s path from your Home Assistant sidebar URL
 ## Generator
 
 With a generator controller in Home Assistant (for example a DSE on Modbus with sensors and scripts named `gen_…`), the Energy page gets a generator section. It shows tiles for every reading (load, engine speed, output, frequency, coolant, battery, oil and fuel), the controller's buttons (Auto, Manual, Mute, To mains, Start, Stop, On load and Reset; the ones that act ask first), and a history. Its live state (stage, load, speed, output, temperature) is also on Home under Energy and climate, and opens the Energy page. The history gives running time, kWh and number of starts, a load chart, and a log of each run, worked out from the recorder with no energy meter needed.
+
+The Generator section also detects two optional Home Assistant helpers. With `input_number.generator_diesel_litres`, **Refill diesel** adds the litres you enter to the current estimate. The display assumes 3 L/h and flags 60 L or less. With `input_number.generator_oil_run_minutes`, **Reset oil hours** starts a new 200-hour interval after an oil change. Both actions ask for confirmation. Your Home Assistant automation must update the helpers while the engine runs.
 
 The state chip shows what the engine is doing: cranking, starting, warming up, running on or off load, cooling down after the load comes off, and stopping. DwellDeck works this out from the engine speed, frequency and load. If your controller's engine operating state is in Home Assistant (DSE GenComm page 5, offset 128, register 1408), set it as `stage` and its warming-up and cooling-down states are used instead. DSE's status code (register 786, `sensor.gen_status_code`) gives pre-start, cranking and stopping straight from the controller; set `status_codes` if your model numbers them differently. To set it by hand:
 
