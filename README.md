@@ -24,7 +24,7 @@ Each TV is one compact card: its status and what is playing, power, volume, and 
 
 ## New in 0.9.0
 
-The Home page opens with a live weather hero: the sky follows the real sun, weather moves across it, and a 6-hour forecast, sunrise or sunset countdown, wind, humidity and solar output sit at the bottom. The new **Lamplight** palette is the default (see below). To check which version your browser loaded, open the browser console: it shows **DwellDeck 0.9.74-beta.3**.
+The Home page opens with a live weather hero: the sky follows the real sun, weather moves across it, and a 6-hour forecast, sunrise or sunset countdown, wind, humidity and solar output sit at the bottom. The new **Lamplight** palette is the default (see below). To check which version your browser loaded, open the browser console: it shows **DwellDeck 0.9.74-beta.4**.
 
 ## New in 0.8.1
 
@@ -86,7 +86,7 @@ The built-in colors use card-mod and do not require a separately installed theme
 
 ### Manual fallback
 
-Copy `dwelldeck.js` to Home Assistant’s `www` folder, register `/local/dwelldeck.js?v=0.9.74-beta.3` as a JavaScript module in dashboard Resources, and refresh. Then create the community dashboard as above. If the picker is unavailable, create a blank dashboard and paste `examples/dashboard.yaml` into its raw configuration editor.
+Copy `dwelldeck.js` to Home Assistant’s `www` folder, register `/local/dwelldeck.js?v=0.9.74-beta.4` as a JavaScript module in dashboard Resources, and refresh. Then create the community dashboard as above. If the picker is unavailable, create a blank dashboard and paste `examples/dashboard.yaml` into its raw configuration editor.
 
 The Marketplace registers its own resource URL. Do not manually add a second URL with different capitalization; use the directory the Marketplace actually installed.
 
@@ -118,6 +118,8 @@ For Music Assistant, enter the app’s path from your Home Assistant sidebar URL
 ## Generator
 
 With a generator controller in Home Assistant (for example a DSE on Modbus with sensors and scripts named `gen_…`), the Energy page gets a generator section. It shows tiles for every reading (load, engine speed, output, frequency, coolant, battery, oil and fuel), the controller's buttons (Auto, Manual, Mute, To mains, Start, Stop, On load and Reset; the ones that act ask first), and a history. Its live state (stage, load, speed, output, temperature) is also on Home under Energy and climate, and opens the Energy page. The history gives running time, kWh and number of starts, a load chart, and a log of each run, worked out from the recorder with no energy meter needed.
+
+The Generator section also detects two optional Home Assistant helpers. With `input_number.generator_diesel_litres`, **Refill diesel** adds the litres you enter to the current estimate. The display assumes 3 L/h and flags 60 L or less. With `input_number.generator_oil_run_minutes`, **Reset oil hours** starts a new 200-hour interval after an oil change. Both actions ask for confirmation. Your Home Assistant automation must update the helpers while the engine runs.
 
 The state chip shows what the engine is doing: cranking, starting, warming up, running on or off load, cooling down after the load comes off, and stopping. DwellDeck works this out from the engine speed, frequency and load. If your controller's engine operating state is in Home Assistant (DSE GenComm page 5, offset 128, register 1408), set it as `stage` and its warming-up and cooling-down states are used instead. DSE's status code (register 786, `sensor.gen_status_code`) gives pre-start, cranking and stopping straight from the controller; set `status_codes` if your model numbers them differently. To set it by hand:
 

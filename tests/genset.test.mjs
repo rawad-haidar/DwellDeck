@@ -245,3 +245,40 @@ test('history intervals from setup: a point every 5 minutes, lines every hour', 
   assert.equal((html.match(/<line x1="[\d.]+" y1="12"/g) || []).length, 5, 'a grid line every hour');
   delete globalThis.window;
 });
+
+test('maintenance uses the live helper totals, confirms changes and never calls a generator script', async () => {
+  const diesel = 'input_number.generator_diesel_litres', oil = 'input_number.generator_oil_run_minutes';
+  const live = {...states, [diesel]: {state: '200', attributes: {max: 10000}}, [oil]: st(726)};
+  const service = source => gensetSection(gensetSetup({}, {states: source})).cards.find(card => card.triggers_update?.includes(diesel) || card.triggers_update?.includes(oil));
+  assert.equal(service(states), undefined);
+  const card = service(live);
+  assert.deepEqual(card.triggers_update, [diesel, oil]);
+  const calls = [], alerts = [];
+  const hass = {states: live, callService: async (...args) => calls.push(args)};
+  const win = {confirm: () => true, prompt: () => '25,5', alert: text => alerts.push(text)};
+  const render = source => Function('states', 'window', 'document', service(source).custom_fields.genset.trim().slice(3, -3))(
+    source, win, {querySelector: () => ({hass})});
+  const html = render(live);
+  for (const value of ['200 L', '66 h 40 min', '187 h 54 min', '12 h 06 min', 'Refill diesel', 'Reset oil hours']) assert.ok(html.includes(value), value);
+  const api = win.__dwellGenMaintenance;
+  live[diesel].state = '199.95';
+  await api.update('diesel');
+  await api.update('oil');
+  assert.deepEqual(calls, [
+    ['input_number', 'set_value', {entity_id: diesel, value: 225.45}],
+    ['input_number', 'set_value', {entity_id: oil, value: 0}]
+  ]);
+  win.confirm = () => false;
+  await api.update('oil');
+  await api.update('diesel');
+  win.confirm = () => true;
+  for (const input of [null, '', '-5', '0', '1.02', 'abc', '10001']) {
+    win.prompt = () => input;
+    await api.update('diesel');
+  }
+  assert.equal(alerts.length, 6);
+  assert.equal(calls.length, 2);
+  assert.match(render({...live, [oil]: st(12000), [diesel]: st(60)}), /Refill now.*Due now/s);
+  assert.match(render({...states, [oil]: st('unavailable')}), /Unavailable.*disabled/s);
+  assert.doesNotMatch(render({...states, [diesel]: st(10)}), /Reset oil hours/);
+});

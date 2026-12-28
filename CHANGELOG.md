@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.74-beta.4 — Generator fuel and oil service
+
+The Energy page shows estimated diesel remaining and time until the next oil change when the matching helpers are available. Record a refill or reset oil hours after servicing directly from the Generator section.
+
 ## 0.9.74-beta.3 — Home power is right while the smart load runs
 
 - **The Energy page's Home reading no longer jumps too high when the smart load is on.** With the GEN port used as a smart load, the Deye inverters' output power reads far more than is coming in (9.2 kW from 5.2 kW of solar, with the grid idle and the battery charging). Home now can't show more than solar plus grid less what goes into the battery; when the inverters' reading is clearly above that, Home shows that figure instead. Normal readings are shown as before.
