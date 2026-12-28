@@ -111,7 +111,9 @@ test('the snapshots link opens the snapshot folder in the Media browser', async 
   assert.equal(SNAPSHOT_BROWSER, '/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Fdwelldeck%2Fsnapshots');
 });
 
-test('the snapshot viewer lists the camera folder newest first and switches the large picture', async () => {
+test('the snapshot viewer lists the camera folder newest first and switches the large picture', async t => {
+  // Keep the dated samples inside the retention window regardless of the test date.
+  t.mock.method(Date, 'now', () => new Date(2026, 10, 25).getTime());
   const content = tiles(generate({detection_snapshots: true}))[0].popup.data.content;
   const viewer = content.cards[0];
   const body = viewer.custom_fields.viewer.trim().slice(3, -3);
